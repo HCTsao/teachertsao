@@ -5778,61 +5778,50 @@
       const c2 = clean(v2);
       const c3 = clean(v3);
 
+      // 8 個關卡之情境單位嚴格配置 (pack: 份數單位/乘數單位，items: 個別物品單位/被乘數與積的單位)
+      const STAGE_UNITS_CONFIG = {
+        '2': { pack: '串', items: ['顆', '個'] },
+        '3': { pack: '籃', items: ['顆', '個'] },
+        '4': { pack: '株', items: ['片', '片葉子', '葉'] },
+        '5': { pack: '朵', items: ['片', '片花瓣', '瓣'] },
+        '6': { pack: '盒', items: ['個', '顆', '粒'] },
+        '7': { pack: '隻', items: ['個', '點', '個黑點', '點黑點', '黑點', '顆'] },
+        '8': { pack: '盒', items: ['顆', '個', '粒'] },
+        '9': { pack: '排', items: ['個', '顆', '個蘋果'] }
+      };
+
       const measureWordMap = { '2': '串', '3': '籃', '4': '株', '5': '朵', '6': '盒', '7': '隻', '8': '盒', '9': '排' };
       const packMeasureWord = measureWordMap[String(base)] || '份';
-      let packUnit = clean(u.unit_name.replace(u.name, '').trim()) || packMeasureWord;
-      if (packUnit === '') packUnit = packMeasureWord;
-      let itemUnit = clean(u.item_name || '個');
+      const stageCfg = STAGE_UNITS_CONFIG[String(base)] || { pack: packMeasureWord, items: [clean(u.item_name || '個')] };
+      const packWord = stageCfg.pack;
+      const allowedItemUnits = stageCfg.items;
 
-      // 1. 被乘數意義：支援阿拉伯數字與中文數字（如 4、四、2、二、兩），以及完整/簡寫單位
+      // 1. 被乘數意義：必須包含 base + 物品單位，且嚴格禁止將群組單位誤當每份量（如 2串 為錯誤）
       const baseNumVariants = [String(base), toChineseNumber(base)];
       if (base === 2) baseNumVariants.push('兩');
 
-      let shortItemUnit = itemUnit.replace(/(葉子|花瓣|黑點|蘋果)/g, '');
-      if (!shortItemUnit) shortItemUnit = itemUnit[0];
-      const itemUnitVariants = [...new Set([itemUnit, shortItemUnit, '個', '顆', '片', '點'])].filter(Boolean);
+      const hasBaseItem = baseNumVariants.some(n => allowedItemUnits.some(iu => c1.includes(n + iu)));
+      const hasPackRef = c1.includes('一' + packWord) || c1.includes('1' + packWord) || c1.includes('每') || c1.includes(packWord) || c1.includes('有');
+      const hasWrongBasePack = baseNumVariants.some(n => c1.includes(n + packWord));
+      const ok1 = hasBaseItem && hasPackRef && !hasWrongBasePack;
 
-      const basePatterns = [];
-      baseNumVariants.forEach(n => {
-        itemUnitVariants.forEach(iu => {
-          basePatterns.push(n + iu);
-        });
-      });
-      const hasBaseItem = basePatterns.some(p => c1.includes(p));
-      const hasPack1 = c1.includes('一' + packUnit) || c1.includes('1' + packUnit) || c1.includes('每') || c1.includes(packUnit) || c1.includes(packMeasureWord) || c1.includes('有');
-      const ok1 = hasBaseItem && hasPack1;
-
-      // 2. 乘數意義：有幾份/幾株/幾盒/幾籃/幾朵/幾隻/幾排（支援「有7株」、「有七株」、「7株」、「七株」、「有7個」、「有七個」等）
+      // 2. 乘數意義：必須包含 count + 群組單位（如 有7串、7串、有7份），且嚴格禁止誤用物品單位（如 7顆、有7顆 為錯誤）
       const countNumVariants = [String(count), toChineseNumber(count)];
       if (count === 2) countNumVariants.push('兩');
 
-      const packUnitVariants = [...new Set([packMeasureWord, packUnit, clean(u.unit_name), '個', '份'])].filter(Boolean);
+      const hasCountPack = countNumVariants.some(n => c2.includes(n + packWord) || c2.includes(n + '份'));
+      const hasWrongCountItem = countNumVariants.some(n => allowedItemUnits.some(iu => c2.includes(n + iu)));
+      const ok2 = hasCountPack && !hasWrongCountItem;
 
-      const countPatterns = [];
-      countNumVariants.forEach(n => {
-        packUnitVariants.forEach(pu => {
-          countPatterns.push(n + pu);
-          countPatterns.push('有' + n + pu);
-        });
-      });
-      const ok2 = countPatterns.some(p => c2.includes(p));
-
-      // 3. 積的意義：合起來是 / 總共有 / 全部有 / 共有 / 一共 等廣義詞彙，且數字可為阿拉伯或中文
-      const totalPrefixes = ['合起來', '合起來是', '總共', '全部', '共有', '一共', '總計', '總數', '加起來', '是', '有', '全部是', '一共是', '共有是'];
-      const hasTotalPrefix = totalPrefixes.some(p => c3.includes(p));
-
+      // 3. 積的意義：必須包含 total + 物品單位（如 合起來是14顆、14顆），且嚴格禁止誤用群組單位（如 合起來有14串、14串 為錯誤）
       const totalNumVariants = [String(total), toChineseNumber(total)];
       if (total === 2) totalNumVariants.push('兩');
 
-      const totalPatterns = [];
-      totalNumVariants.forEach(n => {
-        itemUnitVariants.forEach(iu => {
-          totalPatterns.push(n + iu);
-        });
-        totalPatterns.push(n);
-      });
-      const hasTotalItem = totalPatterns.some(p => c3.includes(p));
-      const ok3 = (hasTotalPrefix && hasTotalItem) || (totalNumVariants.some(n => c3.includes(n + itemUnit)));
+      // 常見同音字「盒起來」做容錯處理，避免誤判為包裝單位「盒」
+      const c3Norm = c3.replace(/盒起來/g, '合起來');
+      const hasWrongTotalPack = c3Norm.includes(packWord);
+      const hasTotalItemUnit = totalNumVariants.some(n => allowedItemUnits.some(iu => c3.includes(n + iu)));
+      const ok3 = hasTotalItemUnit && !hasWrongTotalPack;
 
       if (ok1 && ok2 && ok3) {
         playSound('correct');
