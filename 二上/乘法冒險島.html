@@ -205,6 +205,8 @@
   <!-- Firebase Compat SDK -->
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+  <!-- html2canvas 作答畫面截圖庫 -->
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 </head>
 <body class="font-sans antialiased text-slate-800">
 
@@ -2018,6 +2020,23 @@
 
     function syncUserProgressToFirebase() {
       saveAllProgress();
+    }
+
+    async function captureElementScreenshot(element) {
+      if (!element || typeof html2canvas === 'undefined') return null;
+      try {
+        const canvas = await html2canvas(element, {
+          scale: 1,
+          useCORS: true,
+          allowTaint: true,
+          logging: false,
+          backgroundColor: '#ffffff'
+        });
+        return canvas.toDataURL('image/jpeg', 0.6);
+      } catch (err) {
+        console.warn('截圖生成失敗 (不影響遊戲主流程):', err);
+        return null;
+      }
     }
 
     function logAttemptToFirebase(data) {
@@ -4878,6 +4897,29 @@
           island1CorrectCount++;
         }
 
+        // 擷取作答畫面並記錄日誌
+        try {
+          const cardElem = document.querySelector('#screen-island1 .space-y-5') || document.getElementById('screen-island1');
+          captureElementScreenshot(cardElem).then(ss => {
+            let addExpr = [];
+            for (let i = 0; i < count; i++) {
+              const s = document.getElementById(`slot-i1-add-${i}`);
+              addExpr.push(s ? s.innerText.trim() : base);
+            }
+            logAttemptToFirebase({
+              island: 1,
+              base: base,
+              stage: base,
+              questionIndex: island1QIndex + 1,
+              questionText: q.problemText || `一隻青蛙有2個眼睛，${count}隻青蛙有幾個眼睛？`,
+              studentAnswer: `連加：${addExpr.join('+')}＝${valT} | 乘法：${valB}×${valC}＝${valT}`,
+              correctAnswer: `${base} × ${count} ＝ ${total}`,
+              isCorrect: !island1CurrentQuestionHadError,
+              screenshot: ss
+            });
+          }).catch(() => {});
+        } catch (e) {}
+
         if (island1QIndex < 2) {
           fb.innerText = `第 ${island1QIndex + 1} 題答對了！🎉 準備進入下一題...`;
           setTimeout(() => {
@@ -4899,6 +4941,23 @@
         if (valT !== total) slotT.classList.add('wrong');
         fb.className = 'text-center text-base font-black text-rose-500 mt-2';
         fb.innerText = '再想一想喔！';
+
+        try {
+          const cardElem = document.querySelector('#screen-island1 .space-y-5') || document.getElementById('screen-island1');
+          captureElementScreenshot(cardElem).then(ss => {
+            logAttemptToFirebase({
+              island: 1,
+              base: base,
+              stage: base,
+              questionIndex: island1QIndex + 1,
+              questionText: q.problemText || '',
+              studentAnswer: `乘法填入：${valB}×${valC}＝${valT}`,
+              correctAnswer: `${base} × ${count} ＝ ${total}`,
+              isCorrect: false,
+              screenshot: ss
+            });
+          }).catch(() => {});
+        } catch (e) {}
       }
     }
 
@@ -5847,10 +5906,45 @@
         document.getElementById('i2-next-action-area').classList.remove('hidden');
         document.getElementById('btn-i2-next-question').innerText = '下一題 →';
         document.getElementById('global-keypad').classList.add('hidden');
+
+        // 擷取作答畫面並記錄日誌
+        try {
+          const cardElem = document.querySelector('#screen-island2 .space-y-5') || document.getElementById('screen-island2');
+          captureElementScreenshot(cardElem).then(ss => {
+            logAttemptToFirebase({
+              island: 2,
+              base: base,
+              stage: base,
+              questionIndex: island2CurrentQuestionIndex + 1,
+              questionText: `在 ${base} × ${count} = ${total} 的算式中解釋意義`,
+              studentAnswer: `【${base}代表】: ${v1} | 【×${count}代表】: ${v2} | 【${total}代表】: ${v3}`,
+              correctAnswer: `每${packWord}有${base}${allowedItemUnits[0]} | 有${count}${packWord} | 合起來有${total}${allowedItemUnits[0]}`,
+              isCorrect: !island2CurrentQuestionHadError,
+              screenshot: ss
+            });
+          }).catch(() => {});
+        } catch (e) {}
       } else {
         playSound('wrong');
         island2CurrentQuestionHadError = true;
         showIsland2ErrorGreyHints();
+
+        try {
+          const cardElem = document.querySelector('#screen-island2 .space-y-5') || document.getElementById('screen-island2');
+          captureElementScreenshot(cardElem).then(ss => {
+            logAttemptToFirebase({
+              island: 2,
+              base: base,
+              stage: base,
+              questionIndex: island2CurrentQuestionIndex + 1,
+              questionText: `在 ${base} × ${count} = ${total} 的算式中解釋意義`,
+              studentAnswer: `【${base}代表】: ${v1 || '(未填)'} | 【×${count}代表】: ${v2 || '(未填)'} | 【${total}代表】: ${v3 || '(未填)'}`,
+              correctAnswer: `每${packWord}有${base}${allowedItemUnits[0]} | 有${count}${packWord} | 合起來有${total}${allowedItemUnits[0]}`,
+              isCorrect: false,
+              screenshot: ss
+            });
+          }).catch(() => {});
+        } catch (e) {}
       }
     }
 
@@ -5932,6 +6026,23 @@
         const kp = document.getElementById('global-keypad');
         if (kp) kp.classList.add('hidden');
         document.getElementById('btn-i2-next-question').innerText = '完成關卡 🎉';
+
+        try {
+          const cardElem = document.getElementById('island2-comparison-container') || document.querySelector('#screen-island2 .space-y-5');
+          captureElementScreenshot(cardElem).then(ss => {
+            logAttemptToFirebase({
+              island: 2,
+              base: q.base,
+              stage: q.base,
+              questionIndex: 4,
+              questionText: `${q.base}×${q.m1} 比 ${q.base}×${q.m2} ${q.type === 'more' ? '多' : '少'}幾個${q.base}？`,
+              studentAnswer: `相差 ${valD} 個 ${q.base}，相差 ${valT}`,
+              correctAnswer: `相差 ${q.diff} 個 ${q.base}，相差 ${q.totalDiff}`,
+              isCorrect: !island2CurrentQuestionHadError,
+              screenshot: ss
+            });
+          }).catch(() => {});
+        } catch (e) {}
       } else {
         playSound('wrong');
         island2CurrentQuestionHadError = true;
@@ -5939,6 +6050,23 @@
         if (valT !== q.totalDiff) slotTotal.classList.add('wrong');
         fb.className = 'text-center text-xl font-black text-rose-500 mt-4';
         fb.innerText = '再想一想喔！為你準備了積木解題引導...';
+
+        try {
+          const cardElem = document.getElementById('island2-comparison-container') || document.querySelector('#screen-island2 .space-y-5');
+          captureElementScreenshot(cardElem).then(ss => {
+            logAttemptToFirebase({
+              island: 2,
+              base: q.base,
+              stage: q.base,
+              questionIndex: 4,
+              questionText: `${q.base}×${q.m1} 比 ${q.base}×${q.m2} ${q.type === 'more' ? '多' : '少'}幾個${q.base}？`,
+              studentAnswer: `填入：相差 ${valD} 個 ${q.base}，相差 ${valT}`,
+              correctAnswer: `相差 ${q.diff} 個 ${q.base}，相差 ${q.totalDiff}`,
+              isCorrect: false,
+              screenshot: ss
+            });
+          }).catch(() => {});
+        } catch (e) {}
 
         // 答錯時自動跳出互動式積木解題引導
         setTimeout(() => {
@@ -7215,6 +7343,24 @@
         const val = parseInt(valStr, 10);
         const fb = document.getElementById('island5-feedback');
         fb.classList.remove('hidden');
+
+        // 截取作答畫面
+        try {
+          const cardElem = document.querySelector('#screen-island5 .space-y-5') || document.getElementById('screen-island5');
+          captureElementScreenshot(cardElem).then(ss => {
+            logAttemptToFirebase({
+              island: 5,
+              base: q.base,
+              stage: q.base,
+              questionIndex: island5QIndex + 1,
+              questionText: `大會考：${q.base} × ${q.multiplier} ＝ ?`,
+              studentAnswer: `${val}`,
+              correctAnswer: `${q.ans}`,
+              isCorrect: val === q.ans,
+              screenshot: ss
+            });
+          }).catch(() => {});
+        } catch (e) {}
 
         if (val === q.ans) {
           playSound('correct');
