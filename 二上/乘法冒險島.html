@@ -1902,6 +1902,14 @@
       const savedSeat = localStorage.getItem('multiplication_island_seat') || '';
       const savedName = localStorage.getItem('multiplication_island_name') || '';
 
+      if (savedSchool) gameState.school = savedSchool;
+      if (savedGrade) {
+        gameState.grade = savedGrade;
+        gameState.gradeClass = savedGrade;
+      }
+      if (savedSeat) gameState.seatNumber = savedSeat;
+      if (savedName) gameState.studentName = savedName;
+
       const key = savedUserKey || generateUserKey(savedSchool, savedGrade, savedSeat, savedName);
       if (key) {
         loadUserProgress(key);
@@ -2181,41 +2189,56 @@
       if (badge) badge.classList.remove('hidden');
     }
 
+    function sanitizeForFirebase(val) {
+      if (val === undefined) return null;
+      if (val === null || typeof val !== 'object') return val;
+      if (Array.isArray(val)) {
+        return val.map(item => (item === undefined ? null : sanitizeForFirebase(item)));
+      }
+      const out = {};
+      for (const k in val) {
+        if (Object.prototype.hasOwnProperty.call(val, k) && val[k] !== undefined) {
+          out[k] = sanitizeForFirebase(val[k]);
+        }
+      }
+      return out;
+    }
+
     function saveAllProgress(extraData) {
-      if (isGuestMode || !currentUserKey) return;
+      if (isGuestMode || !currentUserKey) return null;
 
       let total = 0;
-      for (const k in gameState.island1Progress) total += (gameState.island1Progress[k] || 0);
-      for (const k in gameState.island2Progress) total += (gameState.island2Progress[k] || 0);
-      for (const k in gameState.island3Progress) total += (gameState.island3Progress[k] || 0);
-      for (const k in gameState.island4Progress) total += (gameState.island4Progress[k] || 0);
-      for (const k in gameState.island5Progress) total += (gameState.island5Progress[k] || 0);
+      for (const k in (gameState.island1Progress || {})) total += (Number(gameState.island1Progress[k]) || 0);
+      for (const k in (gameState.island2Progress || {})) total += (Number(gameState.island2Progress[k]) || 0);
+      for (const k in (gameState.island3Progress || {})) total += (Number(gameState.island3Progress[k]) || 0);
+      for (const k in (gameState.island4Progress || {})) total += (Number(gameState.island4Progress[k]) || 0);
+      for (const k in (gameState.island5Progress || {})) total += (Number(gameState.island5Progress[k]) || 0);
       gameState.totalStars = total;
 
-      const savePayload = {
-        userKey: currentUserKey,
-        name: gameState.studentName,
-        seat: gameState.seatNumber,
-        school: gameState.school,
-        grade: gameState.grade,
-        className: gameState.grade,
+      const savePayload = sanitizeForFirebase({
+        userKey: String(currentUserKey || ''),
+        name: String(gameState.studentName || ''),
+        seat: String(gameState.seatNumber || ''),
+        school: String(gameState.school || ''),
+        grade: String(gameState.grade || gameState.gradeClass || ''),
+        className: String(gameState.grade || gameState.gradeClass || ''),
         totalStars: total,
-        island1Progress: gameState.island1Progress,
-        island2Progress: gameState.island2Progress,
-        island3Progress: gameState.island3Progress,
-        island4Progress: gameState.island4Progress,
-        island5Progress: gameState.island5Progress,
+        island1Progress: gameState.island1Progress || {},
+        island2Progress: gameState.island2Progress || {},
+        island3Progress: gameState.island3Progress || {},
+        island4Progress: gameState.island4Progress || {},
+        island5Progress: gameState.island5Progress || {},
         crystalBattleState: {
-          crystalIdx: crystalBattleState.crystalIdx,
-          clearedCount: crystalBattleState.clearedCount,
-          currentHp: crystalBattleState.currentHp,
-          maxHp: crystalBattleState.maxHp,
-          isFighting: crystalBattleState.isFighting,
-          isFinishedPendingClaim: crystalBattleState.isFinishedPendingClaim,
-          cooldownUntil: crystalBattleState.cooldownUntil || 0
+          crystalIdx: Number(crystalBattleState.crystalIdx) || 0,
+          clearedCount: Number(crystalBattleState.clearedCount) || 0,
+          currentHp: Number(crystalBattleState.currentHp) || 0,
+          maxHp: Number(crystalBattleState.maxHp) || 600,
+          isFighting: Boolean(crystalBattleState.isFighting),
+          isFinishedPendingClaim: Boolean(crystalBattleState.isFinishedPendingClaim),
+          cooldownUntil: Number(crystalBattleState.cooldownUntil) || 0
         },
         lastPlayed: new Date().toISOString()
-      };
+      });
 
       // 1. 寫入本機 LocalStorage（支援完全離線遊玩）
       try {
@@ -2223,45 +2246,58 @@
         localStorage.setItem('multiplication_island_current_user', currentUserKey);
       } catch (err) {}
 
-      // 2. 寫入雲端 Firebase（若在線，即時同步至教師後台架構）
+      // 2. 寫入雲端 Firebase（非阻塞且隔離例外，絕不中斷學生答題流程）
+      let pushRef = null;
       if (db) {
-        db.ref(`multiplication_island/users/${currentUserKey}`).update(savePayload).catch(e => {
-          console.warn("雲端同步失敗:", e);
-        });
+        try {
+          db.ref(`multiplication_island/users/${currentUserKey}`).update(savePayload).catch(e => {
+            console.warn("雲端進度同步失敗:", e);
+          });
+        } catch (e) {
+          console.warn("雲端進度同步例外:", e);
+        }
 
         if (extraData) {
-          const cleanRecordText = (v) => (typeof v === 'string')
-            ? v.replace(/[\u{E0100}-\u{E01EF}]/gu, '').replace(/[\uDB40][\uDD00-\uDDEF]/g, '').replace(/[\uE000-\uF8FF]/g, '')
-            : v;
-          const sanitizedExtra = {};
-          for (const key in extraData) {
-            if (Object.prototype.hasOwnProperty.call(extraData, key)) {
-              sanitizedExtra[key] = (key === 'screenshot') ? extraData[key] : cleanRecordText(extraData[key]);
+          try {
+            const cleanRecordText = (v) => (typeof v === 'string')
+              ? v.replace(/[\u{E0100}-\u{E01EF}]/gu, '').replace(/[\uDB40][\uDD00-\uDDEF]/g, '').replace(/[\uE000-\uF8FF]/g, '')
+              : v;
+            const sanitizedExtra = {};
+            for (const key in extraData) {
+              if (Object.prototype.hasOwnProperty.call(extraData, key) && extraData[key] !== undefined) {
+                sanitizedExtra[key] = (key === 'screenshot') ? extraData[key] : cleanRecordText(extraData[key]);
+              }
             }
-          }
-          const record = Object.assign({
-            userKey: currentUserKey,
-            studentName: gameState.studentName,
-            school: gameState.school,
-            className: gameState.grade,
-            grade: gameState.grade,
-            seat: gameState.seatNumber,
-            timestamp: Date.now(),
-            dateStr: new Date().toISOString().split('T')[0]
-          }, sanitizedExtra);
+            if ('isCorrect' in sanitizedExtra) {
+              sanitizedExtra.isCorrect = Boolean(sanitizedExtra.isCorrect);
+            }
+            const record = sanitizeForFirebase(Object.assign({
+              userKey: String(currentUserKey || ''),
+              studentName: String(gameState.studentName || ''),
+              school: String(gameState.school || ''),
+              className: String(gameState.grade || gameState.gradeClass || ''),
+              grade: String(gameState.grade || gameState.gradeClass || ''),
+              seat: String(gameState.seatNumber || ''),
+              timestamp: Date.now(),
+              dateStr: new Date().toISOString().split('T')[0]
+            }, sanitizedExtra));
 
-          const pushRef = db.ref('multiplication_island/records').push();
-          pushRef.set(record).catch(e => {
-            console.warn("寫入紀錄失敗:", e);
-          });
-          return pushRef;
+            pushRef = db.ref('multiplication_island/records').push();
+            pushRef.set(record).catch(e => {
+              console.warn("寫入作答紀錄失敗:", e);
+            });
+          } catch (e) {
+            console.warn("寫入作答紀錄例外:", e);
+          }
         }
       }
 
-      updateIslandTrees();
-      updateStarsDisplay();
-      updateUserBadge();
-      return null;
+      if (!extraData) {
+        try { updateIslandTrees(); } catch (e) {}
+        try { updateStarsDisplay(); } catch (e) {}
+        try { updateUserBadge(); } catch (e) {}
+      }
+      return pushRef;
     }
 
     function syncUserProgressToFirebase() {
@@ -2288,21 +2324,24 @@
       }
     }
 
-    // 立即寫入題目與學生作答至 Firebase（不等待截圖，確保 100% 紀錄成功；若有截圖元素則於背景補傳）
+    // 立即寫入題目與學生作答至 Firebase（完全非阻塞、完整例外防護，確保同時紀錄正確與錯誤題目且絕不卡住畫面）
     function logAttemptToFirebase(data, screenshotElem = null) {
-      if (isGuestMode || !currentUserKey || !data) return;
-      const pushRef = saveAllProgress(data);
-      updateIslandTrees();
-      updateStarsDisplay();
-      updateUserBadge();
-      if (screenshotElem && pushRef) {
-        try {
-          captureElementScreenshot(screenshotElem).then(ss => {
-            if (ss) {
-              pushRef.update({ screenshot: ss }).catch(() => {});
-            }
-          }).catch(() => {});
-        } catch (e) {}
+      try {
+        if (isGuestMode || !currentUserKey || !data) return;
+        const pushRef = saveAllProgress(data);
+        if (screenshotElem && pushRef) {
+          setTimeout(() => {
+            try {
+              captureElementScreenshot(screenshotElem).then(ss => {
+                if (ss) {
+                  pushRef.update({ screenshot: ss }).catch(() => {});
+                }
+              }).catch(() => {});
+            } catch (e) {}
+          }, 0);
+        }
+      } catch (err) {
+        console.warn('作答紀錄寫入例外 (不影響作答進度):', err);
       }
     }
 
@@ -2543,6 +2582,8 @@
       currentHp: 600,
       maxHp: 600,
       isFighting: false, // 只有開始攻打後才為 true
+      isFinishedPendingClaim: false,
+      cooldownUntil: 0,
       dispatchedFlorakinIds: [],
       lastTimestamp: Date.now()
     };
@@ -5212,8 +5253,9 @@
       fb.classList.remove('hidden');
 
       if (valB === base && valC === count && valT === total) {
+        activeSlotId = null;
         playSound('correct');
-        slots.forEach(s => { s.classList.remove('wrong'); s.classList.add('filled'); });
+        slots.forEach(s => { s.classList.remove('wrong', 'active'); s.classList.add('filled'); });
         fb.className = 'text-center text-base font-black text-emerald-600 mt-2';
 
         if (!island1CurrentQuestionHadError) {
@@ -5280,8 +5322,9 @@
     // 3. 只答對兩個步驟：得到󠇡一顆星
     // 4. 只答對一個步驟或沒有答對：不會得到󠇡星星
     function finishIsland1Stage() {
-      playSound('win');
-      document.getElementById('global-keypad').classList.add('hidden');
+      try { playSound('win'); } catch (e) {}
+      const kp = document.getElementById('global-keypad');
+      if (kp) kp.classList.add('hidden');
 
       let stars = island1CorrectCount;
       if (stars > 3) stars = 3;
@@ -5291,10 +5334,10 @@
       if (!gameState.island1Progress) gameState.island1Progress = {};
       gameState.island1Progress[baseStr] = Math.max(gameState.island1Progress[baseStr] || 0, stars);
 
-      updateIslandTrees();
-      updateStarsDisplay();
-      updateUserBadge();
-      saveAllProgress();
+      try { updateIslandTrees(); } catch (e) {}
+      try { updateStarsDisplay(); } catch (e) {}
+      try { updateUserBadge(); } catch (e) {}
+      try { saveAllProgress(); } catch (e) {}
 
       const modal = document.getElementById('modal-celebrate');
       const title = document.getElementById('modal-title');
@@ -7133,8 +7176,7 @@
       if (title) title.innerText = `✨ ${chName}的乘法算式與意義 挑戰完成！`;
       if (starsEarned) {
         starsEarned.classList.remove('hidden');
-        if (starsEarned) starsEarned.classList.remove('hidden');
-      starsEarned.innerText = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+        starsEarned.innerText = '★'.repeat(stars) + '☆'.repeat(3 - stars);
       }
       if (msg) {
         if (stars === 3) {
@@ -7542,8 +7584,9 @@
     }
 
     function finishIsland3Stage() {
-      playSound('win');
-      document.getElementById('global-keypad').classList.add('hidden');
+      try { playSound('win'); } catch (e) {}
+      const kp = document.getElementById('global-keypad');
+      if (kp) kp.classList.add('hidden');
       const base = gameState.selectedBase;
       const chName = CH_NUM_MAP[base];
 
@@ -7559,8 +7602,8 @@
       }
 
       gameState.island3Progress[String(base)] = Math.max(gameState.island3Progress[String(base)] || 0, stars);
-      updateIslandTrees();
-      saveAllProgress();
+      try { updateIslandTrees(); } catch (e) {}
+      try { saveAllProgress(); } catch (e) {}
 
       const modal = document.getElementById('modal-celebrate');
       const title = document.getElementById('modal-title');
@@ -7792,8 +7835,9 @@
     }
 
     function finishIsland4Stage() {
-      playSound('win');
-      document.getElementById('global-keypad').classList.add('hidden');
+      try { playSound('win'); } catch (e) {}
+      const kp = document.getElementById('global-keypad');
+      if (kp) kp.classList.add('hidden');
       const base = gameState.selectedBase;
       const chName = CH_NUM_MAP[base];
 
@@ -7809,8 +7853,8 @@
       }
 
       gameState.island4Progress[String(base)] = Math.max(gameState.island4Progress[String(base)] || 0, stars);
-      updateIslandTrees();
-      saveAllProgress();
+      try { updateIslandTrees(); } catch (e) {}
+      try { saveAllProgress(); } catch (e) {}
 
       const modal = document.getElementById('modal-celebrate');
       const title = document.getElementById('modal-title');
@@ -7983,9 +8027,9 @@
           base: q.base,
           stage: q.base,
           questionIndex: island5QIndex + 1,
-          questionText: `${q.base}×${q.multiplier}=?`,
-          studentAnswer: `${q.base}×${q.multiplier}=${val}${island5IsTimedOut ? '（逾時）' : ''}`,
-          correctAnswer: `${q.base}×${q.multiplier}=${q.ans}`,
+          questionText: `${q.base}×${q.k}=?`,
+          studentAnswer: `${q.base}×${q.k}=${val}${island5IsTimedOut ? '（逾時）' : ''}`,
+          correctAnswer: `${q.base}×${q.k}=${q.ans}`,
           isCorrect: val === q.ans
         }, cardElem);
 
@@ -8038,8 +8082,9 @@
     }
 
     function finishIsland5Stage() {
-      playSound('win');
-      document.getElementById('global-keypad').classList.add('hidden');
+      try { playSound('win'); } catch (e) {}
+      const kp = document.getElementById('global-keypad');
+      if (kp) kp.classList.add('hidden');
       const base = gameState.selectedBase;
       const chName = CH_NUM_MAP[base];
 
@@ -8065,8 +8110,8 @@
       }
 
       gameState.island5Progress[String(base)] = Math.max(gameState.island5Progress[String(base)] || 0, stars);
-      updateIslandTrees();
-      saveAllProgress();
+      try { updateIslandTrees(); } catch (e) {}
+      try { saveAllProgress(); } catch (e) {}
 
       const modal = document.getElementById('modal-celebrate');
       const title = document.getElementById('modal-title');
