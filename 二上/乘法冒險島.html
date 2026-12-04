@@ -5905,6 +5905,7 @@
         .replace(/[\u{E0100}-\u{E01EF}]/gu, '')
         .replace(/[\uDB40][\uDD00-\uDDEF]/g, '')
         .replace(/[\uE000-\uF8FF]/g, '')
+        .replace(/[\u200B-\u200D\uFEFF]/g, '')
         .replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
         .replace(/[\s，,。.、！？!?:：;；「」『』"“”'‘’()（）\[\]\-—~～·]/g, '');
     }
@@ -5937,24 +5938,26 @@
 
     function normalizeIsland1ReadingTranscript(raw) {
       let s = stripReadingNoise(raw);
-      // 1. 先校正固定句型（避免「也就是」裡的「就」或「是」被誤轉成數字）
-      s = s.replace(/也可以說[是事市寺]/g, '也可以說是')
+      // 1. 先校正繁簡字與固定句型（避免「也就是」裡的「就」或「是」被誤轉成數字）
+      s = s.replace(/说/g, '說')
+           .replace(/个/g, '個')
+           .replace(/也可以說[是事市寺]/g, '也可以說是')
            .replace(/也就[是事市寺]/g, '也就是')
-           .replace(/[相想香像鄉箱廂][加家佳嘉夾咖]/g, '相加')
-           .replace(/[各格歌哥]/g, '個')
+           .replace(/[相想香像鄉箱廂象湘祥翔向項][加家佳嘉夾咖架假甲價嫁]/g, '相加')
+           .replace(/[各格歌哥科顆]/g, '個')
            .replace(/[得德]/g, '的')
            .replace(/[被背備貝輩杯碑]/g, '倍')
            .replace(/[友右又幼]/g, '有');
-      // 2. 校正數字常見語音同音字（例如「三個酒香加」→「三個九相加」）
+      // 2. 校正數字常見語音同音字（例如「三個酒相加」「三個酒香加」→「三個九相加」）
       s = s.replace(/[兩两兒而耳爾貳]/g, '二')
            .replace(/[山散刪參]/g, '三')
            .replace(/[事市寺試式肆]/g, '四')
-           .replace(/是(?=相加|有|的|個|倍)/g, '四')
+           .replace(/是(?=相加|加|有|的|個|倍)/g, '四')
            .replace(/[午舞武伍]/g, '五')
            .replace(/[溜流留陸]/g, '六')
            .replace(/[氣期妻漆欺]/g, '七')
            .replace(/[爸吧巴扒捌]/g, '八')
-           .replace(/[酒久救舊玖]/g, '九')
+           .replace(/[酒久救舊玖糾揪究舅臼]/g, '九')
            .replace(/就(?!是)/g, '九');
       return s;
     }
@@ -6239,6 +6242,7 @@
       rec.lang = 'zh-TW';
       rec.continuous = true;
       rec.interimResults = true;
+      try { rec.maxAlternatives = 5; } catch (e) {}
 
       let latestFullTranscript = '';
 
@@ -6255,13 +6259,25 @@
       };
 
       rec.onresult = (e) => {
-        let fullTxt = '';
-        for (let i = 0; i < e.results.length; i++) {
-          fullTxt += e.results[i][0].transcript;
+        let prefixTxt = '';
+        for (let i = 0; i < e.results.length - 1; i++) {
+          prefixTxt += e.results[i][0].transcript;
         }
-        latestFullTranscript = fullTxt.trim();
-        if (latestFullTranscript) {
-          evaluateReadingTranscript(key, latestFullTranscript);
+        const lastRes = e.results[e.results.length - 1];
+        const primaryTxt = (prefixTxt + (lastRes && lastRes[0] ? lastRes[0].transcript : '')).trim();
+        latestFullTranscript = primaryTxt;
+
+        // 逐一嘗試語音引擎提供的多個候選結果（主結果優先），避免同音字第一候選誤差導致卡關
+        if (primaryTxt) {
+          const passed = evaluateReadingTranscript(key, primaryTxt);
+          if (!passed && lastRes && lastRes.length > 1) {
+            for (let a = 1; a < lastRes.length; a++) {
+              const altTxt = (prefixTxt + lastRes[a].transcript).trim();
+              if (altTxt && altTxt !== primaryTxt) {
+                if (evaluateReadingTranscript(key, altTxt)) break;
+              }
+            }
+          }
         }
       };
 
@@ -6375,11 +6391,11 @@
         clauses: [
           {
             display: `有 ${count} 個\u{E01E1} ${base} 相\u{E01E1}加，`,
-            regex: new RegExp(`有${cPat}個${bPat}相加`)
+            regex: new RegExp(`有${cPat}個${bPat}的?相?加`)
           },
           {
             display: `也可以說是 ${base} 有 ${count} 個\u{E01E1}，`,
-            regex: new RegExp(`也可以說是${bPat}有${cPat}個`)
+            regex: new RegExp(`(?:也可以)?說是${bPat}有${cPat}個`)
           },
           {
             display: `也就是 ${base} 的 ${count} 倍。`,
