@@ -2,7 +2,7 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>森林運動會：時間障礙賽</title>
     <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
     <!-- Firebase SDKs (將 Firestore 改為 Realtime Database-compat) -->
@@ -20,36 +20,81 @@
 
         * {
             box-sizing: border-box;
-            touch-action: manipulation;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            -webkit-tap-highlight-color: transparent;
         }
 
-        html, body, #game-container, #game-canvas, #jump-btn, .btn, .nav-btn, .screen-overlay, .touch-area, .touch-half, .char-card {
+        html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            overscroll-behavior: none;
             touch-action: none !important;
-            user-select: none !important;
-            -webkit-user-select: none !important;
-        }
-
-        input {
-            touch-action: manipulation !important;
-            user-select: text !important;
-            -webkit-user-select: text !important;
+            -webkit-text-size-adjust: 100%;
+            text-size-adjust: 100%;
         }
 
         body {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            height: 100dvh;
             margin: 0; padding: 0;
             font-family: 'Noto Sans TC', 'Fredoka One', sans-serif;
             background: #1a1a1a;
             color: #2f3e46;
             overflow: hidden;
+            overscroll-behavior: none;
             display: flex; justify-content: center; align-items: center;
-            min-height: 100vh;
+            touch-action: none !important;
+            -webkit-text-size-adjust: 100%;
+            text-size-adjust: 100%;
         }
 
         #game-container {
             position: relative; width: 100%; max-width: 600px;
-            height: 100vh; max-height: 900px;
+            height: 100%; max-height: 900px;
             background: #40916c; overflow: hidden;
+            overscroll-behavior: none;
             display: flex; flex-direction: column;
+            touch-action: none !important;
+        }
+
+        /* 僅允許特定選單與說明彈窗單指上下捲動，仍嚴格禁止縮放 */
+        #start-screen,
+        #start-screen *,
+        #difficulty-overlay .overlay-card,
+        #difficulty-overlay .overlay-card *,
+        #leaderboard-overlay .overlay-card,
+        #leaderboard-overlay .overlay-card * {
+            touch-action: pan-y;
+        }
+
+        /* 所有按鈕與遊戲互動區強制鎖定 touch-action: none，防止連點或雙指誤判為縮放 */
+        button, .btn, .nav-btn, .choice-btn, .hint-tap, .char-card, .char-card *, #jump-btn, #touch-left, #touch-right, .touch-area, .touch-half, #game-canvas {
+            touch-action: none !important;
+            user-select: none !important;
+            -webkit-user-select: none !important;
+            -webkit-touch-callout: none !important;
+            -webkit-tap-highlight-color: transparent !important;
+        }
+
+        input, select, textarea {
+            touch-action: manipulation !important;
+            user-select: text !important;
+            -webkit-user-select: text !important;
+            -webkit-touch-callout: default !important;
+            font-size: 16px;
+        }
+
+        input[type="range"] {
+            touch-action: pan-x !important;
+            user-select: none !important;
+            -webkit-user-select: none !important;
         }
 
         #game-canvas { width: 100%; height: 100%; display: block; background: #52b788; }
@@ -68,6 +113,8 @@
             background: linear-gradient(135deg, rgba(45,106,79,0.95), rgba(29,53,87,0.95));
             color: #fff;
             overflow-y: auto;
+            overscroll-behavior: contain;
+            -webkit-overflow-scrolling: touch;
             justify-content: safe center;
             touch-action: pan-y !important;
             padding-top: 80px;
@@ -181,7 +228,7 @@
             font-family: 'Noto Sans TC', sans-serif;
             display: none;
         }
-        #jump-btn:active { transform: translateX(-50%) scale(0.9); }
+        #jump-btn:active, #jump-btn.pressed { transform: translateX(-50%) scale(0.9); }
 
         #energy-container-vertical {
             position: absolute;
@@ -540,7 +587,7 @@
 
     <!-- 難度說明彈窗 (教師指引) -->
     <div id="difficulty-overlay" class="screen-overlay" style="display:none; background:rgba(0,0,0,0.85); z-index: 300;">
-        <div class="overlay-card" style="max-width: 440px; width: 90%; max-height: 85vh; overflow-y: auto; text-align: left; padding: 20px; touch-action: pan-y !important;">
+        <div class="overlay-card" style="max-width: 440px; width: 90%; max-height: 85%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; text-align: left; padding: 20px; touch-action: pan-y !important;">
             <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #dce5df; padding-bottom:8px; margin-bottom:12px;">
                 <div style="font-size:1.2rem; font-weight:900; color:var(--primary-green);">📖 各難度題型說明（教師用）</div>
                 <button id="close-diff-btn-top" style="background:#e9f0eb; border:none; font-size:1.1rem; cursor:pointer; color:#555; border-radius:50%; width:30px; height:30px; display:flex; align-items:center; justify-content:center; font-weight:bold;">✕</button>
@@ -579,7 +626,7 @@
 
     <!-- 英雄榜彈窗 -->
     <div id="leaderboard-overlay" class="screen-overlay" style="display:none; background:rgba(0,0,0,0.85); z-index: 100;">
-        <div class="overlay-card" style="max-width: 460px; width: 90%; max-height: 85vh; overflow-y: auto;">
+        <div class="overlay-card" style="max-width: 460px; width: 90%; max-height: 85%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y !important;">
             <div class="overlay-title">🏆 森林英雄榜 🏆</div>
             
             <div id="leaderboard-loading" style="padding: 20px; font-weight: bold; color: #333; text-align: center;">
@@ -956,32 +1003,165 @@ const Game = {
     floatingTexts: [],
     flashAlpha: 0,
     flashColor: '#52b788',
+    rafId: null,
 
     init() {
         this.canvas = document.getElementById('game-canvas');
         this.ctx = this.canvas.getContext('2d');
         this.resize();
         window.addEventListener('resize', () => this.resize());
+        window.addEventListener('orientationchange', () => {
+            this.resize();
+            setTimeout(() => this.resize(), 120);
+        });
         this.bindUI();
+        this.lockViewportScale();
+    },
 
-        // 阻擋行動裝置多指縮放與手勢縮放 (iOS Safari 必備)
+    lockViewportScale() {
+        const isFormField = (el) => {
+            if (!el || !el.tagName) return false;
+            const tag = el.tagName.toUpperCase();
+            return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'OPTION';
+        };
+
+        const resetViewportScroll = () => {
+            if (!isFormField(document.activeElement)) {
+                if (window.scrollX !== 0 || window.scrollY !== 0) {
+                    window.scrollTo(0, 0);
+                }
+                document.documentElement.scrollTop = 0;
+                document.body.scrollTop = 0;
+            }
+        };
+
+        // 1. 嚴格阻擋 iOS / iPadOS Safari 雙指捏合縮放手勢
+        const preventGesture = (e) => {
+            if (e.cancelable) e.preventDefault();
+        };
+        document.addEventListener('gesturestart', preventGesture, { passive: false, capture: true });
+        document.addEventListener('gesturechange', preventGesture, { passive: false, capture: true });
+        document.addEventListener('gestureend', preventGesture, { passive: false, capture: true });
+
+        // 2. 嚴格阻擋多指觸控與非捲動區域的拖曳/縮放手勢
+        let touchStartX = 0;
+        let touchStartY = 0;
+        let touchMoved = false;
+
         document.addEventListener('touchstart', (e) => {
-            if (e.touches.length > 1) e.preventDefault();
-        }, { passive: false });
-        document.addEventListener('gesturestart', (e) => {
-            e.preventDefault();
-        }, { passive: false });
-        
-        // 阻擋雙擊螢幕放大，但排除 input 輸入框以確保能正常打字與對焦
-        let lastTouchEnd = 0;
-        document.addEventListener('touchend', (e) => {
-            if (e.target.tagName === 'INPUT') return;
-            const now = performance.now();
-            if (now - lastTouchEnd <= 300) {
+            if (e.touches.length > 1) {
+                if (e.cancelable) e.preventDefault();
+                return;
+            }
+            if (e.touches.length === 1) {
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
+                touchMoved = false;
+            }
+        }, { passive: false, capture: true });
+
+        document.addEventListener('touchmove', (e) => {
+            // 任何多指觸控或縮放比例變化一律強制阻擋
+            if (e.touches.length > 1 || (typeof e.scale === 'number' && e.scale !== 1)) {
+                if (e.cancelable) e.preventDefault();
+                return;
+            }
+            if (e.touches.length === 1) {
+                const dx = Math.abs(e.touches[0].clientX - touchStartX);
+                const dy = Math.abs(e.touches[0].clientY - touchStartY);
+                if (dx > 12 || dy > 12) touchMoved = true;
+            }
+            // 僅允許開始畫面、說明/英雄榜彈窗單指捲動及音量滑桿拖曳，其餘一律阻擋
+            const target = e.target;
+            const allowScroll = target && target.closest && target.closest(
+                '#start-screen, #difficulty-overlay .overlay-card, #leaderboard-overlay .overlay-card, #volume-slider'
+            );
+            if (!allowScroll && e.cancelable) {
                 e.preventDefault();
             }
+        }, { passive: false, capture: true });
+
+        // 3. 嚴格阻擋雙擊放大（含 iPadOS 較寬鬆的雙擊判定視窗）
+        let lastTouchEnd = 0;
+        let lastClickedBtn = null;
+        document.addEventListener('touchend', (e) => {
+            const target = e.target;
+            if (isFormField(target)) return;
+            const now = performance.now();
+            const clickable = target && target.closest ? target.closest('button, .btn, .nav-btn, .choice-btn, .hint-tap, .char-card, a') : null;
+            if (now - lastTouchEnd <= 450 && e.cancelable) {
+                e.preventDefault();
+                // 若快速改點另一個可見按鈕（非已用 pointerdown 處理的跳躍鍵），仍即時觸發避免吃掉點擊
+                if (
+                    clickable &&
+                    clickable !== lastClickedBtn &&
+                    clickable.id !== 'jump-btn' &&
+                    !clickable.disabled &&
+                    clickable.offsetParent !== null &&
+                    !touchMoved &&
+                    e.changedTouches &&
+                    e.changedTouches.length === 1
+                ) {
+                    lastClickedBtn = clickable;
+                    clickable.click();
+                }
+            } else {
+                lastClickedBtn = clickable;
+            }
             lastTouchEnd = now;
+        }, { passive: false, capture: true });
+
+        document.addEventListener('dblclick', (e) => {
+            if (e.cancelable) e.preventDefault();
+        }, { passive: false, capture: true });
+
+        // 4. 阻擋觸控板捏合（Ctrl+滾輪）與鍵盤縮放快速鍵
+        document.addEventListener('wheel', (e) => {
+            if (e.ctrlKey && e.cancelable) e.preventDefault();
         }, { passive: false });
+
+        window.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && (e.key === '+' || e.key === '-' || e.key === '=' || e.key === '0')) {
+                e.preventDefault();
+            }
+        }, { passive: false });
+
+        // 5. 阻擋平板長按按鈕跳出右鍵選單
+        document.addEventListener('contextmenu', (e) => {
+            if (!isFormField(e.target)) {
+                e.preventDefault();
+            }
+        });
+
+        // 6. 針對遊戲操控區與跳躍鍵直接鎖定原生 touch 預設手勢（保留 pointerdown 零延遲觸發）
+        ['touch-left', 'touch-right', 'jump-btn', 'game-canvas'].forEach(id => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            const blockTouch = (e) => {
+                if (e.cancelable) e.preventDefault();
+            };
+            el.addEventListener('touchstart', blockTouch, { passive: false });
+            el.addEventListener('touchmove', blockTouch, { passive: false });
+            el.addEventListener('touchend', blockTouch, { passive: false });
+        });
+
+        // 7. 鎖定可視視窗位置，避免輸入框收起或系統誤觸造成畫面偏移/縮放感
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', () => {
+                resetViewportScroll();
+                this.resize();
+            });
+            window.visualViewport.addEventListener('scroll', resetViewportScroll);
+        }
+
+        document.querySelectorAll('input, select').forEach(field => {
+            field.addEventListener('blur', () => {
+                setTimeout(() => {
+                    resetViewportScroll();
+                    this.resize();
+                }, 60);
+            });
+        });
     },
 
     resize() {
@@ -1080,8 +1260,13 @@ const Game = {
         jumpBtn.style.display = 'block';
         jumpBtn.addEventListener('pointerdown', e => {
             e.preventDefault();
+            jumpBtn.classList.add('pressed');
             if (this.state === 'RUNNING') this.jump();
         });
+        const releaseJumpVisual = () => jumpBtn.classList.remove('pressed');
+        jumpBtn.addEventListener('pointerup', releaseJumpVisual);
+        jumpBtn.addEventListener('pointercancel', releaseJumpVisual);
+        jumpBtn.addEventListener('pointerleave', releaseJumpVisual);
     },
 
     moveLane(dir) {
@@ -1123,6 +1308,14 @@ const Game = {
     },
 
     start() {
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+            document.activeElement.blur();
+        }
+        window.scrollTo(0, 0);
+        if (this.rafId) {
+            cancelAnimationFrame(this.rafId);
+            this.rafId = null;
+        }
         this.difficulty = document.getElementById('difficulty-select').value;
         this.questionPool = createQuestionPool(this.difficulty);
         this.state = 'RUNNING';
@@ -1170,14 +1363,18 @@ const Game = {
         this.updateEnergyHUD();    // 初始化能量顯示
         this.showScreen(null);
         this.lastTime = performance.now();
-        requestAnimationFrame(t => this.loop(t));
+        this.rafId = requestAnimationFrame(t => this.loop(t));
     },
 
     resume() {
+        if (this.rafId) {
+            cancelAnimationFrame(this.rafId);
+            this.rafId = null;
+        }
         this.state = 'RUNNING';
         this.showScreen(null);
         this.lastTime = performance.now();
-        requestAnimationFrame(t => this.loop(t));
+        this.rafId = requestAnimationFrame(t => this.loop(t));
     },
 
     backToMenu() {
@@ -1266,12 +1463,15 @@ const Game = {
 
     // --- 主迴圈 ---
     loop(ts) {
-        if (this.state !== 'RUNNING' && this.state !== 'WAIT_CHOICE' && this.state !== 'SPRINT_FINISH') return;
+        if (this.state !== 'RUNNING' && this.state !== 'WAIT_CHOICE' && this.state !== 'SPRINT_FINISH') {
+            this.rafId = null;
+            return;
+        }
         const dt = Math.min(ts - this.lastTime, 100);
         this.lastTime = ts;
         this.update(dt);
         this.render();
-        requestAnimationFrame(t => this.loop(t));
+        this.rafId = requestAnimationFrame(t => this.loop(t));
     },
 
     updateJump(dt) {
