@@ -909,6 +909,7 @@
             lastQuizChoice: null,
             numHeads: 6,
             deckCards: [],
+            playerMistakes: 0,
 
             // --- 進階版狀態 ---
             hand: [],
@@ -1093,6 +1094,7 @@
             state.isAnimating = false;
             state.isWaitingInitialLegs = true;
             state.lastQuizChoice = null;
+            state.playerMistakes = 0;
             resetInitialLegsUI();
             document.getElementById('leg-0').innerText = '? 隻腳';
             document.getElementById('leg-0').style.color = 'var(--primary)';
@@ -1220,10 +1222,34 @@
             const drawPile = document.getElementById('draw-pile-ui');
             const discarded = player.hand[cardIdx];
 
+            // 檢查玩家是否出錯牌（方向相反：腳太少卻棄兔，或腳太多卻棄雞）
+            if (pIdx === 0) {
+                const currentLegs = player.hand.reduce((sum, item) => sum + item.legs, 0);
+                const isWrongDiscard = (currentLegs < state.target.legs && discarded.legs === 4) ||
+                                       (currentLegs > state.target.legs && discarded.legs === 2);
+                if (isWrongDiscard) {
+                    state.playerMistakes++;
+                }
+            }
+
             await flyCard(cardEl, discardPile, false, discarded);
             document.getElementById('last-discard-container').innerHTML = `<div class="card">${getCardImgHtml(discarded)}</div>`;
 
-            const newType = Math.random() > 0.5 ? CHICKEN : RABBIT;
+            let newType = Math.random() > 0.5 ? CHICKEN : RABBIT;
+            if (pIdx !== 0) {
+                // 若玩家尚未出錯牌，AI 絕對不會靠運氣剛好湊齊獲勝；唯有玩家也出錯牌時，AI 才有機會獲勝
+                const legsWithoutCard = player.hand.reduce((sum, item, i) => i === cardIdx ? sum : sum + item.legs, 0);
+                if (legsWithoutCard + newType.legs === state.target.legs) {
+                    if (state.playerMistakes === 0) {
+                        newType = newType.id === 'chicken' ? RABBIT : CHICKEN;
+                    } else {
+                        const blockWinChance = Math.max(0, 0.7 - (state.playerMistakes - 1) * 0.35);
+                        if (Math.random() < blockWinChance) {
+                            newType = newType.id === 'chicken' ? RABBIT : CHICKEN;
+                        }
+                    }
+                }
+            }
             player.hand[cardIdx] = newType;
             renderHand(pIdx);
             
@@ -1289,10 +1315,32 @@
 
         function aiAction(player) {
             const currentLegs = player.hand.reduce((sum, item) => sum + item.legs, 0);
+            const diff = state.target.legs - currentLegs; // >0 需要增加腳數(棄雞)，<0 需要減少腳數(棄兔)
+            const rightLegsToDiscard = diff > 0 ? 2 : 4;
+            const wrongLegsToDiscard = diff > 0 ? 4 : 2;
+
+            // AI 很容易糊塗出錯牌；只有玩家自己也出錯牌時，AI 的失誤率才會降低而有機會獲勝
+            let mistakeChance;
+            if (state.playerMistakes === 0) {
+                mistakeChance = Math.abs(diff) === 2 ? 0.9 : 0.75;
+            } else {
+                mistakeChance = Math.max(0.25, 0.65 - (state.playerMistakes - 1) * 0.2);
+            }
+
             let idx = -1;
-            if(currentLegs < state.target.legs) idx = player.hand.findIndex(c => c.legs === 2);
-            else if(currentLegs > state.target.legs) idx = player.hand.findIndex(c => c.legs === 4);
-            if(idx === -1) idx = Math.floor(Math.random() * player.hand.length);
+            if (Math.random() < mistakeChance) {
+                // 故意出錯方向（棄掉反方向的牌）或亂出牌
+                if (Math.random() < 0.75) {
+                    idx = player.hand.findIndex(c => c.legs === wrongLegsToDiscard);
+                }
+                if (idx === -1) {
+                    idx = Math.floor(Math.random() * player.hand.length);
+                }
+            } else {
+                idx = player.hand.findIndex(c => c.legs === rightLegsToDiscard);
+            }
+
+            if (idx === -1) idx = Math.floor(Math.random() * player.hand.length);
             discardAndDraw(player.id, idx);
         }
 
