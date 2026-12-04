@@ -302,10 +302,14 @@
             <option value="9">9的乘法</option>
           </select>
         </div>
-        <div class="flex items-center space-x-2">
+        <div class="flex items-center space-x-3">
           <label class="flex items-center space-x-1.5 cursor-pointer text-sm font-bold text-rose-600">
-            <input type="checkbox" id="filter-log-wrong-only" onchange="renderLogsTable()" class="w-4 h-4 rounded text-rose-600">
+            <input type="checkbox" id="filter-log-wrong-only" onchange="if(this.checked){const v=document.getElementById('filter-log-voice-only');if(v)v.checked=false;} renderLogsTable()" class="w-4 h-4 rounded text-rose-600">
             <span>❌ 只看錯題</span>
+          </label>
+          <label class="flex items-center space-x-1.5 cursor-pointer text-sm font-bold text-sky-700">
+            <input type="checkbox" id="filter-log-voice-only" onchange="if(this.checked){const w=document.getElementById('filter-log-wrong-only');if(w)w.checked=false;} renderLogsTable()" class="w-4 h-4 rounded text-sky-600">
+            <span>🎙️ 只看錄音</span>
           </label>
         </div>
         <div class="flex items-center space-x-2 flex-1 min-w-[180px]">
@@ -331,7 +335,7 @@
                 <th class="py-3 px-4">題目</th>
                 <th class="py-3 px-3">學生填入的答案</th>
                 <th class="py-3 px-3">正確解答</th>
-                <th class="py-3 px-3 text-center">作答畫面</th>
+                <th class="py-3 px-3 text-center">作答畫面 / 錄音</th>
                 <th class="py-3 px-3 text-center">操作</th>
               </tr>
             </thead>
@@ -515,7 +519,11 @@
     };
 
     function isSummaryOnlyRecord(r) {
-      return !r.questionText && !r.studentAnswer && r.starsEarned !== undefined;
+      return !r.questionText && !r.studentAnswer && !r.audioData && r.starsEarned !== undefined;
+    }
+
+    function isVoiceRecord(r) {
+      return !!(r && (r.recordType === 'voice_recording' || r.audioData));
     }
 
     function getRecordDisplayFields(r) {
@@ -686,8 +694,10 @@
         const lastActive = u.lastPlayed || u.lastActiveAt || u.lastLoginAt ? new Date(u.lastPlayed || u.lastActiveAt || u.lastLoginAt).toLocaleString('zh-TW', { hour12: false }) : '-';
         const userRecs = getRecordsForUser(u);
         const qaRecs = userRecs.filter(r => !isSummaryOnlyRecord(r));
-        const qaOk = qaRecs.filter(r => r.isCorrect).length;
-        const qaAcc = qaRecs.length > 0 ? Math.round((qaOk / qaRecs.length) * 100) : null;
+        const gradedRecs = qaRecs.filter(r => !isVoiceRecord(r));
+        const voiceCnt = qaRecs.filter(r => isVoiceRecord(r)).length;
+        const qaOk = gradedRecs.filter(r => r.isCorrect).length;
+        const qaAcc = gradedRecs.length > 0 ? Math.round((qaOk / gradedRecs.length) * 100) : null;
         const safeKey = escapeHtml(u.userKey || '');
         const safeName = escapeHtml(u.name || '');
 
@@ -725,7 +735,8 @@
             <td class="py-3 px-3 text-center whitespace-nowrap">
               <button type="button" onclick="openStudentAttemptsModal('${safeKey}')" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-black rounded-xl text-xs border border-indigo-200 inline-flex flex-col items-center cursor-pointer shadow-xs transition">
                 <span>📋 查看作答 (${qaRecs.length})</span>
-                ${qaAcc !== null ? `<span class="text-[10px] ${qaAcc >= 80 ? 'text-emerald-600' : 'text-rose-600'}">答對率 ${qaAcc}%</span>` : '<span class="text-[10px] text-slate-400">尚無明細</span>'}
+                ${qaAcc !== null ? `<span class="text-[10px] ${qaAcc >= 80 ? 'text-emerald-600' : 'text-rose-600'}">答對率 ${qaAcc}%</span>` : '<span class="text-[10px] text-slate-400">尚無題目</span>'}
+                ${voiceCnt > 0 ? `<span class="text-[10px] text-sky-700 font-black">🎙️ 錄音 ${voiceCnt} 筆</span>` : ''}
               </button>
             </td>
             <td class="py-3 px-3 text-center text-xs text-slate-500 font-medium">${lastActive}</td>
@@ -756,11 +767,15 @@
       const islandFilter = document.getElementById('filter-log-island').value;
       const baseFilter = document.getElementById('filter-log-base').value;
       const wrongOnly = document.getElementById('filter-log-wrong-only').checked;
+      const voiceOnlyEl = document.getElementById('filter-log-voice-only');
+      const voiceOnly = voiceOnlyEl ? voiceOnlyEl.checked : false;
       const keyword = document.getElementById('filter-log-keyword').value.trim().toLowerCase();
 
       const filtered = rawRecords.filter(r => {
         if (isSummaryOnlyRecord(r)) return false;
-        if (wrongOnly && r.isCorrect) return false;
+        const isVoice = isVoiceRecord(r);
+        if (voiceOnly && !isVoice) return false;
+        if (wrongOnly && (isVoice || r.isCorrect)) return false;
         if (classFilter && (r.className || r.grade || '') !== classFilter) return false;
         if (islandFilter && String(r.island) !== islandFilter) return false;
         const bVal = r.base || r.stage || '';
@@ -781,22 +796,22 @@
         return true;
       });
 
-      // 統計數據（僅計算有題目與學生作答之紀錄）
+      // 統計數據（錄音檔不計入對錯與答對率，僅由一般題目計算）
       const allQaCount = rawRecords.filter(r => !isSummaryOnlyRecord(r)).length;
-      const qaFiltered = filtered;
+      const gradedFiltered = filtered.filter(r => !isVoiceRecord(r));
       document.getElementById('badge-total-records').innerText = allQaCount;
-      document.getElementById('stat-total-attempts').innerText = qaFiltered.length;
+      document.getElementById('stat-total-attempts').innerText = gradedFiltered.length;
 
-      const correctCount = qaFiltered.filter(r => r.isCorrect).length;
-      const wrongCount = qaFiltered.length - correctCount;
-      const acc = qaFiltered.length > 0 ? Math.round((correctCount / qaFiltered.length) * 100) : 0;
+      const correctCount = gradedFiltered.filter(r => r.isCorrect).length;
+      const wrongCount = gradedFiltered.length - correctCount;
+      const acc = gradedFiltered.length > 0 ? Math.round((correctCount / gradedFiltered.length) * 100) : 0;
 
       document.getElementById('stat-accuracy-rate').innerText = `${acc}%`;
       document.getElementById('stat-wrong-count').innerText = wrongCount;
 
       // 計算最常出錯的關卡
       const baseMistakes = {};
-      qaFiltered.filter(r => !r.isCorrect).forEach(r => {
+      gradedFiltered.filter(r => !r.isCorrect).forEach(r => {
         const b = r.base || r.stage;
         if (b) {
           baseMistakes[b] = (baseMistakes[b] || 0) + 1;
@@ -821,8 +836,29 @@
       tbody.innerHTML = filtered.map(r => {
         const timeStr = r.timestamp ? new Date(r.timestamp).toLocaleString('zh-TW', { hour12: false }) : (r.dateStr || '-');
         const f = getRecordDisplayFields(r);
-        const rowBg = r.isCorrect ? 'bg-emerald-50/25 hover:bg-emerald-50/50' : 'bg-rose-50/50 hover:bg-rose-50/80';
-        const ansColor = r.isCorrect ? 'text-emerald-700' : 'text-rose-600';
+        const isVoice = isVoiceRecord(r);
+        const rowBg = isVoice
+          ? 'bg-sky-50/45 hover:bg-sky-50/80'
+          : (r.isCorrect ? 'bg-emerald-50/25 hover:bg-emerald-50/50' : 'bg-rose-50/50 hover:bg-rose-50/80');
+        const ansColor = isVoice
+          ? 'text-sky-700'
+          : (r.isCorrect ? 'text-emerald-700' : 'text-rose-600');
+
+        let mediaHtml = `<span class="text-slate-300 text-xs font-normal">-</span>`;
+        if (r.audioData) {
+          const durLabel = r.audioDurationSec ? ` (${r.audioDurationSec}秒)` : '';
+          mediaHtml = `
+            <button type="button" onclick="openAudioModal('${r.id}')" class="px-2.5 py-1 bg-sky-100 hover:bg-sky-200 text-sky-800 font-black rounded-lg text-xs border border-sky-300 inline-flex items-center space-x-1 cursor-pointer shadow-xs transition hover:scale-105 active:scale-95" title="點擊聽取或下載學生朗讀錄音檔">
+              <span>🎧</span><span>聽取錄音${durLabel}</span>
+            </button>
+          `;
+        } else if (r.screenshot) {
+          mediaHtml = `
+            <button type="button" onclick="viewRecordScreenshot('${r.id}')" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-black rounded-lg text-xs border border-indigo-200 inline-flex items-center space-x-1 cursor-pointer shadow-xs transition hover:scale-105 active:scale-95" title="點擊檢視學生當下的作答畫面截圖">
+              <span>📸</span><span>查看截圖</span>
+            </button>
+          `;
+        }
 
         return `
           <tr class="${rowBg} transition font-bold align-top">
@@ -836,13 +872,7 @@
             <td class="py-3 px-4 text-slate-800 min-w-[160px] max-w-sm break-words">${formatMultiPartText(f.questionText)}</td>
             <td class="py-3 px-3 font-black min-w-[140px] max-w-xs break-words ${ansColor}">${formatMultiPartText(f.studentAnswer)}</td>
             <td class="py-3 px-3 font-black text-slate-700 min-w-[140px] max-w-xs break-words">${formatMultiPartText(f.correctAnswer)}</td>
-            <td class="py-3 px-3 text-center whitespace-nowrap">
-              ${r.screenshot ? `
-                <button type="button" onclick="viewRecordScreenshot('${r.id}')" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-black rounded-lg text-xs border border-indigo-200 inline-flex items-center space-x-1 cursor-pointer shadow-xs transition hover:scale-105 active:scale-95" title="點擊檢視學生當下的作答畫面截圖">
-                  <span>📸</span><span>查看截圖</span>
-                </button>
-              ` : `<span class="text-slate-300 text-xs font-normal">無截圖</span>`}
-            </td>
+            <td class="py-3 px-3 text-center whitespace-nowrap">${mediaHtml}</td>
             <td class="py-3 px-3 text-center">
               <button onclick="deleteSingleRecord('${r.id}')" class="p-1 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-100 transition" title="刪除此筆作答">
                 🗑️
@@ -1136,8 +1166,12 @@
           </select>
         </label>
         <label class="flex items-center space-x-1.5 cursor-pointer text-rose-600">
-          <input type="checkbox" id="modal-sa-wrong-only" onchange="renderStudentAttemptsModal()" class="w-4 h-4 rounded">
+          <input type="checkbox" id="modal-sa-wrong-only" onchange="if(this.checked){const v=document.getElementById('modal-sa-voice-only');if(v)v.checked=false;} renderStudentAttemptsModal()" class="w-4 h-4 rounded">
           <span>❌ 只看錯題</span>
+        </label>
+        <label class="flex items-center space-x-1.5 cursor-pointer text-sky-700">
+          <input type="checkbox" id="modal-sa-voice-only" onchange="if(this.checked){const w=document.getElementById('modal-sa-wrong-only');if(w)w.checked=false;} renderStudentAttemptsModal()" class="w-4 h-4 rounded">
+          <span>🎙️ 只看錄音</span>
         </label>
         <span id="modal-sa-summary" class="ml-auto text-indigo-700 font-black"></span>
       </div>
@@ -1152,7 +1186,7 @@
               <th class="py-2.5 px-3">題目</th>
               <th class="py-2.5 px-3">學生填入的答案</th>
               <th class="py-2.5 px-3">正確解答</th>
-              <th class="py-2.5 px-3 text-center whitespace-nowrap">截圖</th>
+              <th class="py-2.5 px-3 text-center whitespace-nowrap">截圖 / 錄音</th>
             </tr>
           </thead>
           <tbody id="modal-student-attempts-tbody" class="divide-y divide-slate-100"></tbody>
@@ -1218,6 +1252,46 @@
     </div>
   </div>
 
+  <!-- ==================== 學生朗讀錄音播放彈窗 ==================== -->
+  <div id="modal-play-audio" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm transition-all" onclick="if(event.target===this) closeAudioModal()">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-slate-100 flex flex-col">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
+        <div class="flex items-center space-x-2">
+          <span class="text-2xl">🎧</span>
+          <div>
+            <h3 id="modal-audio-title" class="text-base sm:text-lg font-black text-slate-900">學生乘法表朗讀錄音</h3>
+            <p id="modal-audio-subtitle" class="text-xs font-bold text-slate-400">可線上直接聆聽或下載錄音檔保存</p>
+          </div>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button type="button" onclick="downloadRecordAudio()" class="px-3 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold rounded-xl text-xs border border-sky-200 flex items-center space-x-1 transition cursor-pointer shadow-xs">
+            <span>📥</span><span>下載錄音</span>
+          </button>
+          <button type="button" onclick="closeAudioModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 font-black flex items-center justify-center transition cursor-pointer">
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <div id="modal-audio-info" class="flex flex-wrap items-center gap-2 text-xs mb-3 text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200"></div>
+
+      <div class="mb-4 text-xs bg-sky-50/70 p-3 rounded-xl border border-sky-100 font-bold text-slate-700">
+        <span class="text-sky-700">🎙️ 錄音任務：</span>
+        <span id="modal-audio-question" class="text-slate-900"></span>
+      </div>
+
+      <div class="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col items-center mb-4">
+        <audio id="modal-audio-player" controls class="w-full"></audio>
+      </div>
+
+      <div class="flex justify-end">
+        <button type="button" onclick="closeAudioModal()" class="px-5 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-sm transition cursor-pointer">
+          關閉視窗
+        </button>
+      </div>
+    </div>
+  </div>
+
   <script>
     // ==================== 學生個別作答狀況彈窗邏輯 ====================
     function openStudentAttemptsModal(userKey) {
@@ -1228,6 +1302,8 @@
       if (islSel) islSel.value = '';
       const wrongCb = document.getElementById('modal-sa-wrong-only');
       if (wrongCb) wrongCb.checked = false;
+      const voiceCb = document.getElementById('modal-sa-voice-only');
+      if (voiceCb) voiceCb.checked = false;
       renderStudentAttemptsModal();
       const modal = document.getElementById('modal-student-attempts');
       if (modal) modal.classList.remove('hidden');
@@ -1251,21 +1327,28 @@
 
       const islandFilter = document.getElementById('modal-sa-island').value;
       const wrongOnly = document.getElementById('modal-sa-wrong-only').checked;
+      const voiceOnlyEl = document.getElementById('modal-sa-voice-only');
+      const voiceOnly = voiceOnlyEl ? voiceOnlyEl.checked : false;
 
       const allUserRecs = getRecordsForUser(u).filter(r => !isSummaryOnlyRecord(r));
       const filtered = allUserRecs.filter(r => {
-        if (wrongOnly && r.isCorrect) return false;
+        const isVoice = isVoiceRecord(r);
+        if (voiceOnly && !isVoice) return false;
+        if (wrongOnly && (isVoice || r.isCorrect)) return false;
         if (islandFilter && String(r.island) !== islandFilter) return false;
         return true;
       });
 
-      const okCnt = filtered.filter(r => r.isCorrect).length;
-      const acc = filtered.length > 0 ? Math.round((okCnt / filtered.length) * 100) : 0;
+      const gradedFiltered = filtered.filter(r => !isVoiceRecord(r));
+      const voiceFilteredCnt = filtered.filter(r => isVoiceRecord(r)).length;
+      const okCnt = gradedFiltered.filter(r => r.isCorrect).length;
+      const acc = gradedFiltered.length > 0 ? Math.round((okCnt / gradedFiltered.length) * 100) : 0;
       const sumEl = document.getElementById('modal-sa-summary');
       if (sumEl) {
-        sumEl.innerText = filtered.length > 0
-          ? `共作答 ${filtered.length} 題（對 ${okCnt}、錯 ${filtered.length - okCnt}，答對率 ${acc}%）`
-          : `共 0 筆作答紀錄`;
+        const parts = [];
+        if (gradedFiltered.length > 0) parts.push(`作答 ${gradedFiltered.length} 題（對 ${okCnt}、錯 ${gradedFiltered.length - okCnt}，答對率 ${acc}%）`);
+        if (voiceFilteredCnt > 0) parts.push(`錄音 ${voiceFilteredCnt} 筆`);
+        sumEl.innerText = parts.length > 0 ? parts.join('｜') : '共 0 筆紀錄';
       }
 
       const tbody = document.getElementById('modal-student-attempts-tbody');
@@ -1278,8 +1361,16 @@
       tbody.innerHTML = filtered.map(r => {
         const timeStr = r.timestamp ? new Date(r.timestamp).toLocaleString('zh-TW', { hour12: false }) : (r.dateStr || '-');
         const f = getRecordDisplayFields(r);
-        const rowBg = r.isCorrect ? 'bg-emerald-50/25' : 'bg-rose-50/50';
-        const ansColor = r.isCorrect ? 'text-emerald-700' : 'text-rose-600';
+        const isVoice = isVoiceRecord(r);
+        const rowBg = isVoice ? 'bg-sky-50/45' : (r.isCorrect ? 'bg-emerald-50/25' : 'bg-rose-50/50');
+        const ansColor = isVoice ? 'text-sky-700' : (r.isCorrect ? 'text-emerald-700' : 'text-rose-600');
+        let mediaBtn = '<span class="text-slate-300 font-normal">-</span>';
+        if (r.audioData) {
+          const durLabel = r.audioDurationSec ? ` (${r.audioDurationSec}秒)` : '';
+          mediaBtn = `<button type="button" onclick="openAudioModal('${r.id}')" class="px-2 py-1 bg-sky-100 hover:bg-sky-200 text-sky-800 rounded-lg text-xs border border-sky-300 cursor-pointer font-black">🎧 聽取${durLabel}</button>`;
+        } else if (r.screenshot) {
+          mediaBtn = `<button type="button" onclick="viewRecordScreenshot('${r.id}')" class="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs border border-indigo-200 cursor-pointer">📸 查看</button>`;
+        }
         return `
           <tr class="${rowBg} font-bold align-top">
             <td class="py-2.5 px-3 text-slate-500 font-medium whitespace-nowrap">${timeStr}</td>
@@ -1290,12 +1381,77 @@
             <td class="py-2.5 px-3 text-slate-800 min-w-[160px] break-words">${formatMultiPartText(f.questionText)}</td>
             <td class="py-2.5 px-3 min-w-[140px] break-words ${ansColor}">${formatMultiPartText(f.studentAnswer)}</td>
             <td class="py-2.5 px-3 text-slate-700 min-w-[140px] break-words">${formatMultiPartText(f.correctAnswer)}</td>
-            <td class="py-2.5 px-3 text-center whitespace-nowrap">
-              ${r.screenshot ? `<button type="button" onclick="viewRecordScreenshot('${r.id}')" class="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs border border-indigo-200 cursor-pointer">📸 查看</button>` : '<span class="text-slate-300 font-normal">-</span>'}
-            </td>
+            <td class="py-2.5 px-3 text-center whitespace-nowrap">${mediaBtn}</td>
           </tr>
         `;
       }).join('');
+    }
+
+    // ==================== 學生朗讀錄音播放與下載邏輯 ====================
+    let currentAudioRec = null;
+
+    function openAudioModal(recordId) {
+      const rec = rawRecords.find(r => r.id === recordId);
+      if (!rec || !rec.audioData) {
+        alert('此紀錄無錄音檔案！');
+        return;
+      }
+      currentAudioRec = rec;
+
+      const titleEl = document.getElementById('modal-audio-title');
+      if (titleEl) titleEl.innerText = `${rec.studentName || '學生'} 的乘法表朗讀錄音`;
+
+      const infoEl = document.getElementById('modal-audio-info');
+      if (infoEl) {
+        const timeStr = rec.timestamp ? new Date(rec.timestamp).toLocaleString('zh-TW', { hour12: false }) : (rec.dateStr || '');
+        const islandNames = { 3: '第3島：順背乘法表', 4: '第4島：倒背乘法表' };
+        const islandStr = islandNames[rec.island] || `第${rec.island || '-'}島`;
+        const baseStr = rec.base ? `${rec.base}的乘法` : '';
+        const durStr = rec.audioDurationSec ? `⏱️ ${rec.audioDurationSec} 秒` : '';
+        infoEl.innerHTML = `
+          <span class="font-black text-slate-800">${escapeHtml(rec.school || '')} ${escapeHtml(rec.className || rec.grade || '')} ${rec.seat ? escapeHtml(rec.seat) + '號' : ''} ${escapeHtml(rec.studentName || '學生')}</span>
+          <span class="text-slate-300">|</span>
+          <span class="font-bold text-sky-700">${islandStr} ${baseStr}</span>
+          ${durStr ? `<span class="text-slate-300">|</span><span class="font-bold text-emerald-700">${durStr}</span>` : ''}
+          <span class="text-slate-300">|</span>
+          <span class="text-slate-500 font-medium">${timeStr}</span>
+        `;
+      }
+
+      const qEl = document.getElementById('modal-audio-question');
+      if (qEl) qEl.innerText = stripIVS(rec.questionText || '');
+
+      const player = document.getElementById('modal-audio-player');
+      if (player) {
+        player.pause();
+        player.src = rec.audioData;
+        player.load();
+      }
+
+      const modal = document.getElementById('modal-play-audio');
+      if (modal) modal.classList.remove('hidden');
+    }
+
+    function closeAudioModal() {
+      const player = document.getElementById('modal-audio-player');
+      if (player) {
+        try { player.pause(); player.currentTime = 0; } catch (e) {}
+      }
+      const modal = document.getElementById('modal-play-audio');
+      if (modal) modal.classList.add('hidden');
+      currentAudioRec = null;
+    }
+
+    function downloadRecordAudio() {
+      if (!currentAudioRec || !currentAudioRec.audioData) return;
+      const mime = (currentAudioRec.audioMime || '').toLowerCase();
+      const ext = mime.includes('mp4') ? 'm4a' : (mime.includes('ogg') ? 'ogg' : 'webm');
+      const a = document.createElement('a');
+      a.href = currentAudioRec.audioData;
+      const sName = (currentAudioRec.studentName || '學生').replace(/[\s\/\\:]/g, '_');
+      const timeStr = currentAudioRec.timestamp ? new Date(currentAudioRec.timestamp).toISOString().slice(0, 10) : '錄音';
+      a.download = `乘法表錄音_${sName}_島${currentAudioRec.island || 3}_${currentAudioRec.base || ''}的乘法_${timeStr}.${ext}`;
+      a.click();
     }
 
     // ==================== 作答畫面截圖檢視邏輯 ====================
@@ -1365,6 +1521,7 @@
     // 支援 ESC 鍵關閉彈窗
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        closeAudioModal();
         closeScreenshotModal();
         closeStudentAttemptsModal();
       }
