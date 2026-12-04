@@ -257,7 +257,7 @@
           <p class="text-xs text-slate-400 mt-1">次作答錯誤</p>
         </div>
         <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm text-center">
-          <p class="text-xs font-bold text-slate-500 mb-1">最常出錯乘法段</p>
+          <p class="text-xs font-bold text-slate-500 mb-1">最常出錯關卡</p>
           <p id="stat-top-mistake-base" class="text-3xl font-black text-amber-600">-</p>
           <p class="text-xs text-slate-400 mt-1">需要重點補救複習</p>
         </div>
@@ -289,17 +289,17 @@
           </select>
         </div>
         <div class="flex items-center space-x-2">
-          <span class="text-sm font-bold text-slate-600">🔢 乘法段：</span>
+          <span class="text-sm font-bold text-slate-600">🔢 關卡：</span>
           <select id="filter-log-base" onchange="renderLogsTable()" class="px-3 py-1.5 rounded-xl border border-slate-300 text-sm font-bold">
-            <option value="">全部 (2~9)</option>
-            <option value="2">2 的乘法</option>
-            <option value="3">3 的乘法</option>
-            <option value="4">4 的乘法</option>
-            <option value="5">5 的乘法</option>
-            <option value="6">6 的乘法</option>
-            <option value="7">7 的乘法</option>
-            <option value="8">8 的乘法</option>
-            <option value="9">9 的乘法</option>
+            <option value="">全部關卡 (2~9)</option>
+            <option value="2">2的乘法</option>
+            <option value="3">3的乘法</option>
+            <option value="4">4的乘法</option>
+            <option value="5">5的乘法</option>
+            <option value="6">6的乘法</option>
+            <option value="7">7的乘法</option>
+            <option value="8">8的乘法</option>
+            <option value="9">9的乘法</option>
           </select>
         </div>
         <div class="flex items-center space-x-2">
@@ -327,18 +327,17 @@
                 <th class="py-3 px-2">座號</th>
                 <th class="py-3 px-3">姓名</th>
                 <th class="py-3 px-3">島嶼</th>
-                <th class="py-3 px-2 text-center">段</th>
+                <th class="py-3 px-3 text-center">關卡</th>
                 <th class="py-3 px-4">題目</th>
                 <th class="py-3 px-3">學生填入的答案</th>
                 <th class="py-3 px-3">正確解答</th>
-                <th class="py-3 px-3 text-center">結果</th>
                 <th class="py-3 px-3 text-center">作答畫面</th>
                 <th class="py-3 px-3 text-center">操作</th>
               </tr>
             </thead>
             <tbody id="records-log-tbody" class="divide-y divide-slate-100">
               <tr>
-                <td colspan="13" class="py-8 text-center text-slate-400 font-bold">載入中...</td>
+                <td colspan="12" class="py-8 text-center text-slate-400 font-bold">載入中...</td>
               </tr>
             </tbody>
           </table>
@@ -725,7 +724,7 @@
             </td>
             <td class="py-3 px-3 text-center whitespace-nowrap">
               <button type="button" onclick="openStudentAttemptsModal('${safeKey}')" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-black rounded-xl text-xs border border-indigo-200 inline-flex flex-col items-center cursor-pointer shadow-xs transition">
-                <span>📋 查看作答 (${userRecs.length})</span>
+                <span>📋 查看作答 (${qaRecs.length})</span>
                 ${qaAcc !== null ? `<span class="text-[10px] ${qaAcc >= 80 ? 'text-emerald-600' : 'text-rose-600'}">答對率 ${qaAcc}%</span>` : '<span class="text-[10px] text-slate-400">尚無明細</span>'}
               </button>
             </td>
@@ -760,8 +759,8 @@
       const keyword = document.getElementById('filter-log-keyword').value.trim().toLowerCase();
 
       const filtered = rawRecords.filter(r => {
-        const summary = isSummaryOnlyRecord(r);
-        if (wrongOnly && (r.isCorrect || summary)) return false;
+        if (isSummaryOnlyRecord(r)) return false;
+        if (wrongOnly && r.isCorrect) return false;
         if (classFilter && (r.className || r.grade || '') !== classFilter) return false;
         if (islandFilter && String(r.island) !== islandFilter) return false;
         const bVal = r.base || r.stage || '';
@@ -782,9 +781,10 @@
         return true;
       });
 
-      // 統計數據（以有題目作答的紀錄計算答對率與錯誤次數，不被舊版關卡結算列稀釋）
-      const qaFiltered = filtered.filter(r => !isSummaryOnlyRecord(r));
-      document.getElementById('badge-total-records').innerText = rawRecords.length;
+      // 統計數據（僅計算有題目與學生作答之紀錄）
+      const allQaCount = rawRecords.filter(r => !isSummaryOnlyRecord(r)).length;
+      const qaFiltered = filtered;
+      document.getElementById('badge-total-records').innerText = allQaCount;
       document.getElementById('stat-total-attempts').innerText = qaFiltered.length;
 
       const correctCount = qaFiltered.filter(r => r.isCorrect).length;
@@ -794,7 +794,7 @@
       document.getElementById('stat-accuracy-rate').innerText = `${acc}%`;
       document.getElementById('stat-wrong-count').innerText = wrongCount;
 
-      // 計算最常出錯的乘法表段
+      // 計算最常出錯的關卡
       const baseMistakes = {};
       qaFiltered.filter(r => !r.isCorrect).forEach(r => {
         const b = r.base || r.stage;
@@ -807,24 +807,22 @@
       for (const b in baseMistakes) {
         if (baseMistakes[b] > maxCount) {
           maxCount = baseMistakes[b];
-          topMistakeBase = `${b} 的乘法 (${maxCount} 次錯誤)`;
+          topMistakeBase = `${b}的乘法 (${maxCount} 次錯誤)`;
         }
       }
       document.getElementById('stat-top-mistake-base').innerText = topMistakeBase;
 
       const tbody = document.getElementById('records-log-tbody');
       if (filtered.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="13" class="py-8 text-center text-slate-400 font-bold">無符合條件之作答紀錄</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="12" class="py-8 text-center text-slate-400 font-bold">無符合條件之作答紀錄</td></tr>`;
         return;
       }
 
       tbody.innerHTML = filtered.map(r => {
         const timeStr = r.timestamp ? new Date(r.timestamp).toLocaleString('zh-TW', { hour12: false }) : (r.dateStr || '-');
         const f = getRecordDisplayFields(r);
-        const rowBg = f.isSummary
-          ? 'bg-amber-50/30 hover:bg-amber-50/60'
-          : (r.isCorrect ? 'bg-emerald-50/25 hover:bg-emerald-50/50' : 'bg-rose-50/50 hover:bg-rose-50/80');
-        const ansColor = f.isSummary ? 'text-amber-800' : (r.isCorrect ? 'text-emerald-700' : 'text-rose-600');
+        const rowBg = r.isCorrect ? 'bg-emerald-50/25 hover:bg-emerald-50/50' : 'bg-rose-50/50 hover:bg-rose-50/80';
+        const ansColor = r.isCorrect ? 'text-emerald-700' : 'text-rose-600';
 
         return `
           <tr class="${rowBg} transition font-bold align-top">
@@ -834,11 +832,10 @@
             <td class="py-3 px-2 text-slate-600 whitespace-nowrap">${escapeHtml(r.seat || '-')}</td>
             <td class="py-3 px-3 text-slate-900 font-black whitespace-nowrap">${escapeHtml(r.studentName || '-')}</td>
             <td class="py-3 px-3 whitespace-nowrap">${f.islandMeta.badge}</td>
-            <td class="py-3 px-2 text-center text-slate-800 font-black whitespace-nowrap">${f.baseVal ? `${f.baseVal}段` : '-'}</td>
-            <td class="py-3 px-4 text-slate-800 min-w-[200px] max-w-sm break-words">${formatMultiPartText(f.questionText)}</td>
-            <td class="py-3 px-3 font-black min-w-[160px] max-w-xs break-words ${ansColor}">${formatMultiPartText(f.studentAnswer)}</td>
-            <td class="py-3 px-3 font-black text-slate-700 min-w-[150px] max-w-xs break-words">${formatMultiPartText(f.correctAnswer)}</td>
-            <td class="py-3 px-3 text-center whitespace-nowrap">${f.resultBadge}</td>
+            <td class="py-3 px-3 text-center text-slate-800 font-black whitespace-nowrap">${f.baseVal ? `${f.baseVal}的乘法` : '-'}</td>
+            <td class="py-3 px-4 text-slate-800 min-w-[160px] max-w-sm break-words">${formatMultiPartText(f.questionText)}</td>
+            <td class="py-3 px-3 font-black min-w-[140px] max-w-xs break-words ${ansColor}">${formatMultiPartText(f.studentAnswer)}</td>
+            <td class="py-3 px-3 font-black text-slate-700 min-w-[140px] max-w-xs break-words">${formatMultiPartText(f.correctAnswer)}</td>
             <td class="py-3 px-3 text-center whitespace-nowrap">
               ${r.screenshot ? `
                 <button type="button" onclick="viewRecordScreenshot('${r.id}')" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-black rounded-lg text-xs border border-indigo-200 inline-flex items-center space-x-1 cursor-pointer shadow-xs transition hover:scale-105 active:scale-95" title="點擊檢視學生當下的作答畫面截圖">
@@ -1080,8 +1077,8 @@
         };
       });
 
-      // 建立工作表 2：詳細作答歷程
-      const logRows = rawRecords.map(r => {
+      // 建立工作表 2：詳細作答歷程（僅匯出含題目與作答之紀錄）
+      const logRows = rawRecords.filter(r => !isSummaryOnlyRecord(r)).map(r => {
         const f = getRecordDisplayFields(r);
         return {
           '時間': r.timestamp ? new Date(r.timestamp).toLocaleString('zh-TW', { hour12: false }) : (r.dateStr || ''),
@@ -1089,12 +1086,11 @@
           '班級': r.className || r.grade || '',
           '座號': r.seat || '',
           '姓名': r.studentName || '',
-          '島嶼關卡': f.islandMeta.label,
-          '乘法表段': f.baseVal ? `${f.baseVal}的乘法` : '',
+          '島嶼': f.islandMeta.label,
+          '關卡': f.baseVal ? `${f.baseVal}的乘法` : '',
           '題目': f.questionText,
           '學生填入的答案': f.studentAnswer,
-          '正確解答': f.correctAnswer,
-          '結果': f.resultText
+          '正確解答': f.correctAnswer
         };
       });
 
@@ -1152,11 +1148,10 @@
           <thead class="bg-slate-100 text-slate-700 font-black sticky top-0">
             <tr>
               <th class="py-2.5 px-3 whitespace-nowrap">時間</th>
-              <th class="py-2.5 px-3 whitespace-nowrap">島嶼 / 段</th>
+              <th class="py-2.5 px-3 whitespace-nowrap">島嶼 / 關卡</th>
               <th class="py-2.5 px-3">題目</th>
               <th class="py-2.5 px-3">學生填入的答案</th>
               <th class="py-2.5 px-3">正確解答</th>
-              <th class="py-2.5 px-3 text-center whitespace-nowrap">結果</th>
               <th class="py-2.5 px-3 text-center whitespace-nowrap">截圖</th>
             </tr>
           </thead>
@@ -1257,49 +1252,44 @@
       const islandFilter = document.getElementById('modal-sa-island').value;
       const wrongOnly = document.getElementById('modal-sa-wrong-only').checked;
 
-      const allUserRecs = getRecordsForUser(u);
+      const allUserRecs = getRecordsForUser(u).filter(r => !isSummaryOnlyRecord(r));
       const filtered = allUserRecs.filter(r => {
-        const summary = isSummaryOnlyRecord(r);
-        if (wrongOnly && (r.isCorrect || summary)) return false;
+        if (wrongOnly && r.isCorrect) return false;
         if (islandFilter && String(r.island) !== islandFilter) return false;
         return true;
       });
 
-      const qaRecs = filtered.filter(r => !isSummaryOnlyRecord(r));
-      const okCnt = qaRecs.filter(r => r.isCorrect).length;
-      const acc = qaRecs.length > 0 ? Math.round((okCnt / qaRecs.length) * 100) : 0;
+      const okCnt = filtered.filter(r => r.isCorrect).length;
+      const acc = filtered.length > 0 ? Math.round((okCnt / filtered.length) * 100) : 0;
       const sumEl = document.getElementById('modal-sa-summary');
       if (sumEl) {
-        sumEl.innerText = qaRecs.length > 0
-          ? `共 ${filtered.length} 筆紀錄｜作答 ${qaRecs.length} 題（對 ${okCnt}、錯 ${qaRecs.length - okCnt}，答對率 ${acc}%）`
-          : `共 ${filtered.length} 筆紀錄`;
+        sumEl.innerText = filtered.length > 0
+          ? `共作答 ${filtered.length} 題（對 ${okCnt}、錯 ${filtered.length - okCnt}，答對率 ${acc}%）`
+          : `共 0 筆作答紀錄`;
       }
 
       const tbody = document.getElementById('modal-student-attempts-tbody');
       if (!tbody) return;
       if (filtered.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" class="py-10 text-center text-slate-400 font-bold">目前尚無符合條件之作答紀錄</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="py-10 text-center text-slate-400 font-bold">目前尚無符合條件之作答紀錄</td></tr>`;
         return;
       }
 
       tbody.innerHTML = filtered.map(r => {
         const timeStr = r.timestamp ? new Date(r.timestamp).toLocaleString('zh-TW', { hour12: false }) : (r.dateStr || '-');
         const f = getRecordDisplayFields(r);
-        const rowBg = f.isSummary
-          ? 'bg-amber-50/30'
-          : (r.isCorrect ? 'bg-emerald-50/25' : 'bg-rose-50/50');
-        const ansColor = f.isSummary ? 'text-amber-800' : (r.isCorrect ? 'text-emerald-700' : 'text-rose-600');
+        const rowBg = r.isCorrect ? 'bg-emerald-50/25' : 'bg-rose-50/50';
+        const ansColor = r.isCorrect ? 'text-emerald-700' : 'text-rose-600';
         return `
           <tr class="${rowBg} font-bold align-top">
             <td class="py-2.5 px-3 text-slate-500 font-medium whitespace-nowrap">${timeStr}</td>
             <td class="py-2.5 px-3 whitespace-nowrap">
               <div>${f.islandMeta.badge}</div>
-              ${f.baseVal ? `<div class="text-[11px] text-slate-500 mt-1">${f.baseVal} 的乘法</div>` : ''}
+              ${f.baseVal ? `<div class="text-[11px] text-slate-600 font-black mt-1">${f.baseVal}的乘法</div>` : ''}
             </td>
-            <td class="py-2.5 px-3 text-slate-800 min-w-[180px] break-words">${formatMultiPartText(f.questionText)}</td>
-            <td class="py-2.5 px-3 min-w-[150px] break-words ${ansColor}">${formatMultiPartText(f.studentAnswer)}</td>
+            <td class="py-2.5 px-3 text-slate-800 min-w-[160px] break-words">${formatMultiPartText(f.questionText)}</td>
+            <td class="py-2.5 px-3 min-w-[140px] break-words ${ansColor}">${formatMultiPartText(f.studentAnswer)}</td>
             <td class="py-2.5 px-3 text-slate-700 min-w-[140px] break-words">${formatMultiPartText(f.correctAnswer)}</td>
-            <td class="py-2.5 px-3 text-center whitespace-nowrap">${f.resultBadge}</td>
             <td class="py-2.5 px-3 text-center whitespace-nowrap">
               ${r.screenshot ? `<button type="button" onclick="viewRecordScreenshot('${r.id}')" class="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs border border-indigo-200 cursor-pointer">📸 查看</button>` : '<span class="text-slate-300 font-normal">-</span>'}
             </td>
