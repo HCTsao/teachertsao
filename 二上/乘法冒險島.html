@@ -1412,7 +1412,7 @@
         </div>
 
         <!-- 挑戰 1：乘以 11 -->
-        <div class="flex flex-col sm:flex-row items-center justify-between p-3.5 sm:p-4 rounded-2xl bg-white border-2 border-slate-200 gap-3 shadow-xs">
+        <div id="i3-chal-row-11" class="flex flex-col sm:flex-row items-center justify-between p-3.5 sm:p-4 rounded-2xl bg-white border-2 border-slate-200 gap-3 shadow-xs transition">
           <button type="button" onclick="toggleI3Hint('11')" class="btn-cute flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-amber-100/90 border border-amber-300 text-amber-900 text-xs sm:text-sm font-bold hover:bg-amber-200 transition shrink-0 cursor-pointer" title="點擊展開提示">
             <span>💡</span>
             <span id="i3-chal-hint-placeholder-11" class="text-amber-800 text-xs font-bold">點我看提示</span>
@@ -1427,8 +1427,8 @@
           </div>
         </div>
 
-        <!-- 挑戰 2：乘以 12 -->
-        <div class="flex flex-col sm:flex-row items-center justify-between p-3.5 sm:p-4 rounded-2xl bg-white border-2 border-slate-200 gap-3 shadow-xs">
+        <!-- 挑戰 2：乘以 12（答對 ×11 後出現） -->
+        <div id="i3-chal-row-12" class="hidden flex flex-col sm:flex-row items-center justify-between p-3.5 sm:p-4 rounded-2xl bg-white border-2 border-slate-200 gap-3 shadow-xs transition">
           <button type="button" onclick="toggleI3Hint('12')" class="btn-cute flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-amber-100/90 border border-amber-300 text-amber-900 text-xs sm:text-sm font-bold hover:bg-amber-200 transition shrink-0 cursor-pointer" title="點擊展開提示">
             <span>💡</span>
             <span id="i3-chal-hint-placeholder-12" class="text-amber-800 text-xs font-bold">點我看提示</span>
@@ -1443,8 +1443,8 @@
           </div>
         </div>
 
-        <!-- 挑戰 3：乘以 13 -->
-        <div class="flex flex-col sm:flex-row items-center justify-between p-3.5 sm:p-4 rounded-2xl bg-white border-2 border-slate-200 gap-3 shadow-xs">
+        <!-- 挑戰 3：乘以 13（答對 ×12 後出現） -->
+        <div id="i3-chal-row-13" class="hidden flex flex-col sm:flex-row items-center justify-between p-3.5 sm:p-4 rounded-2xl bg-white border-2 border-slate-200 gap-3 shadow-xs transition">
           <button type="button" onclick="toggleI3Hint('13')" class="btn-cute flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-amber-100/90 border border-amber-300 text-amber-900 text-xs sm:text-sm font-bold hover:bg-amber-200 transition shrink-0 cursor-pointer" title="點擊展開提示">
             <span>💡</span>
             <span id="i3-chal-hint-placeholder-13" class="text-amber-800 text-xs font-bold">點我看提示</span>
@@ -8174,7 +8174,15 @@
           const bEl = document.getElementById(`i3-chal-base-${m}`);
           if (bEl) bEl.innerText = base;
           const sEl = document.getElementById(`slot-i3-chal-${m}`);
-          if (sEl) { sEl.innerText = ''; sEl.className = 'slot-blank math-font'; }
+          if (sEl) {
+            sEl.innerText = '';
+            sEl.className = 'slot-blank math-font';
+            sEl.onclick = () => focusSlot(`slot-i3-chal-${m}`);
+          }
+          const rEl = document.getElementById(`i3-chal-row-${m}`);
+          if (rEl) {
+            rEl.className = `${m === '11' ? '' : 'hidden '}flex flex-col sm:flex-row items-center justify-between p-3.5 sm:p-4 rounded-2xl bg-white border-2 border-slate-200 gap-3 shadow-xs transition`;
+          }
         });
 
         // 提示文字預設隱藏，點擊燈泡按鈕才展開
@@ -8260,9 +8268,9 @@
     function checkIsland3ChallengeSlot() {
       const base = gameState.selectedBase;
       const chalMap = {
-        'slot-i3-chal-11': { m: 11, qIdx: 12, nextStep: 3, nextSlot: 'slot-i3-chal-12' },
-        'slot-i3-chal-12': { m: 12, qIdx: 13, nextStep: 4, nextSlot: 'slot-i3-chal-13' },
-        'slot-i3-chal-13': { m: 13, qIdx: 14, nextStep: 5, nextSlot: null }
+        'slot-i3-chal-11': { m: 11, qIdx: 12, nextStep: 3, rowId: 'i3-chal-row-11', nextRowId: 'i3-chal-row-12', nextSlot: 'slot-i3-chal-12' },
+        'slot-i3-chal-12': { m: 12, qIdx: 13, nextStep: 4, rowId: 'i3-chal-row-12', nextRowId: 'i3-chal-row-13', nextSlot: 'slot-i3-chal-13' },
+        'slot-i3-chal-13': { m: 13, qIdx: 14, nextStep: 5, rowId: 'i3-chal-row-13', nextRowId: null, nextSlot: null }
       };
       const cfg = chalMap[activeSlotId];
       if (!cfg) return;
@@ -8285,12 +8293,23 @@
 
         if (ok) {
           playSound('correct');
-          slot.classList.remove('wrong');
+          slot.classList.remove('wrong', 'active');
           slot.classList.add('filled');
+          slot.onclick = null;
+          const curRowEl = document.getElementById(cfg.rowId);
+          if (curRowEl) {
+            curRowEl.className = 'flex flex-col sm:flex-row items-center justify-between p-3.5 sm:p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-300 gap-3 shadow-xs transition';
+          }
           island3ChallengeStep = cfg.nextStep;
           if (cfg.nextSlot) {
-            focusSlot(cfg.nextSlot);
+            const nextRowEl = cfg.nextRowId ? document.getElementById(cfg.nextRowId) : null;
+            if (nextRowEl) {
+              nextRowEl.classList.remove('hidden');
+              nextRowEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+            focusSlot(cfg.nextSlot, true);
           } else {
+            activeSlotId = null;
             setTimeout(() => {
               finishIsland3Stage();
             }, 500);
