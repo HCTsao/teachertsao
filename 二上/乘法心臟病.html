@@ -146,9 +146,8 @@
 
         // 十十乘法：乘數為 2~10，每一乘數包含 1~10 的倍數 (例如 2x1 到 2x10，10x1 到 10x10)。
         // 10 種數值各 6 張，共 60 張牌。固定三人模式（每人 20 張牌），完美均分！
-        // 單機模式：1 位玩家 + 2 位電腦 AI；連線模式：2 位連線玩家 + 1 位電腦 AI。
+        // 單機模式：1 位玩家 + 2 位電腦 AI；連線模式：支援 3 人連線（不加 AI）或 2 人連線 + 1 位電腦 AI。
         const PLAYERS_COUNT = 3;
-        const MAX_ONLINE_HUMANS = 2;
         const MAX_STEP = 10;
         const CARDS_PER_TYPE = 6;
         const TOTAL_CARDS = MAX_STEP * CARDS_PER_TYPE; // 60 張
@@ -214,13 +213,14 @@
             const [difficulty, setDifficulty] = useState('easy'); // 'easy' (1->10), 'hard' (10->1)
             const [aiLevel, setAiLevel] = useState('normal'); // 'easy', 'normal', 'hard'
 
-            // 連線相關狀態 (限 2 位真人玩家連線 + 第 3 位電腦 AI)
+            // 連線相關狀態 (支援 3 人同時連線不加 AI，或 2 人連線 + 1 位電腦 AI)
             const [isOnline, setIsOnline] = useState(false);
             const [isHost, setIsHost] = useState(false);
+            const [includeAi, setIncludeAi] = useState(true); // true: 2人連線+1位AI, false: 3人連線(不加AI)
             const [mySeatIndex, setMySeatIndex] = useState(0);
             const [roomCode, setRoomCode] = useState('');
             const [joinInputCode, setJoinInputCode] = useState('');
-            const [roomPlayers, setRoomPlayers] = useState([]); // 儲存已連線的真人玩家 (最多 2 位：seat 0 與 seat 1)
+            const [roomPlayers, setRoomPlayers] = useState([]); // 儲存已連線的真人玩家 (最多 2 或 3 位)
             const [copied, setCopied] = useState(false);
             const [connStatus, setConnStatus] = useState('');
 
@@ -278,6 +278,7 @@
             const multiplierRef = useRef(multiplier);
             const difficultyRef = useRef(difficulty);
             const aiLevelRef = useRef(aiLevel);
+            const includeAiRef = useRef(includeAi);
             const isMutedRef = useRef(isMuted);
             const roomPlayersRef = useRef(roomPlayers);
             const roomCodeRef = useRef(roomCode);
@@ -296,6 +297,7 @@
             useEffect(() => { multiplierRef.current = multiplier; }, [multiplier]);
             useEffect(() => { difficultyRef.current = difficulty; }, [difficulty]);
             useEffect(() => { aiLevelRef.current = aiLevel; }, [aiLevel]);
+            useEffect(() => { includeAiRef.current = includeAi; }, [includeAi]);
             useEffect(() => { isMutedRef.current = isMuted; }, [isMuted]);
             useEffect(() => { isOnlineRef.current = isOnline; }, [isOnline]);
             useEffect(() => { isHostRef.current = isHost; }, [isHost]);
@@ -601,7 +603,8 @@
                     broadcastToClients({
                         type: 'SYNC_LOBBY_SETTINGS',
                         difficulty: newDiff,
-                        aiLevel: aiLevelRef.current
+                        aiLevel: aiLevelRef.current,
+                        includeAi: includeAiRef.current
                     });
                 }
             };
@@ -613,12 +616,30 @@
                     broadcastToClients({
                         type: 'SYNC_LOBBY_SETTINGS',
                         difficulty: difficultyRef.current,
-                        aiLevel: newLevel
+                        aiLevel: newLevel,
+                        includeAi: includeAiRef.current
                     });
                 }
             };
 
-            // 創建房間 (Host) - 限 2 位真人連線，第 3 名固定為電腦 AI
+            const updateLobbyIncludeAi = (nextIncludeAi) => {
+                // 若要切換為「加入 1 位 AI」，但 Seat 2 已有真人玩家連線，則不允許覆蓋該玩家
+                if (nextIncludeAi && (roomPlayersRef.current.some(p => p.seat === 2) || hostConnsRef.current.some(c => c._assignedSeat === 2))) {
+                    return;
+                }
+                setIncludeAi(nextIncludeAi);
+                includeAiRef.current = nextIncludeAi;
+                if (isOnlineRef.current && isHostRef.current) {
+                    broadcastToClients({
+                        type: 'SYNC_LOBBY_SETTINGS',
+                        difficulty: difficultyRef.current,
+                        aiLevel: aiLevelRef.current,
+                        includeAi: nextIncludeAi
+                    });
+                }
+            };
+
+            // 創建房間 (Host) - 支援 3 人同時連線（不加 AI）或 2 人連線 + 1 位電腦 AI
             const handleCreateRoom = (selectedMult) => {
                 cleanupPeer();
                 initAudio();
@@ -639,7 +660,7 @@
                 peerRef.current = peer;
 
                 peer.on('open', () => {
-                    setConnStatus('房間已就緒！等待第 2 位玩家加入...');
+                    setConnStatus(includeAiRef.current ? '房間已就緒！等待第 2 位玩家加入...' : '房間已就緒！等待其他 2 位玩家加入...');
                     const initialRoomPlayers = [{ seat: 0, name: '房主', isHost: true }];
                     setRoomPlayers(initialRoomPlayers);
                     roomPlayersRef.current = initialRoomPlayers;
@@ -648,18 +669,24 @@
 
                 peer.on('connection', (conn) => {
                     conn.on('open', () => {
-                        const currentHumans = roomPlayersRef.current.length;
-                        if (hostConnsRef.current.length >= MAX_ONLINE_HUMANS - 1 || currentHumans >= MAX_ONLINE_HUMANS || gameStateRef.current !== 'lobby') {
+                        const availableSeats = includeAiRef.current ? [1] : [1, 2];
+                        const occupiedSeats = new Set(hostConnsRef.current.map(c => c._assignedSeat));
+                        const freeSeat = availableSeats.find(s => !occupiedSeats.has(s));
+
+                        if (freeSeat === undefined || gameStateRef.current !== 'lobby') {
                             conn.send({
                                 type: 'ROOM_FULL',
                                 message: gameStateRef.current !== 'lobby'
                                     ? '該房間遊戲已經開始了！'
-                                    : '房間人數已滿（連線對戰僅限 2 位玩家 + 1 位電腦 AI）！'
+                                    : (includeAiRef.current
+                                        ? '房間人數已滿（目前設定為 2 人連線 + 1 位電腦 AI）！'
+                                        : '房間人數已滿（最多 3 位玩家同時連線）！')
                             });
                             setTimeout(() => { try { conn.close(); } catch(e){} }, 500);
                             return;
                         }
-                        const newSeat = 1; // 連線客端固定為 Seat 1 (Seat 0 是房主，Seat 2 是電腦 AI)
+                        const newSeat = freeSeat;
+                        conn._assignedSeat = newSeat;
                         hostConnsRef.current.push(conn);
 
                         conn.on('data', (data) => {
@@ -671,17 +698,21 @@
                         conn.on('close', () => {
                             if (!peerRef.current) return; // 房主主動退出時忽略
                             hostConnsRef.current = hostConnsRef.current.filter(c => c !== conn);
+                            const disconnectedName = newSeat === 1 ? '玩家 2' : '玩家 3';
                             const remaining = roomPlayersRef.current.filter(p => p.seat !== newSeat);
                             setRoomPlayers(remaining);
                             roomPlayersRef.current = remaining;
-                            broadcastToClients({ type: 'SYNC_LOBBY_PLAYERS', players: remaining });
 
                             if (gameStateRef.current !== 'lobby' && gameStateRef.current !== 'menu') {
                                 clearAiSlapTimers();
                                 clearStartTimers();
-                                alert('玩家 2 已中斷連線，將返回等待室。');
+                                const msg = `${disconnectedName} 已中斷連線，將返回等待室。`;
+                                broadcastToClients({ type: 'SYNC_RETURN_LOBBY', message: msg, players: remaining });
+                                alert(msg);
                                 setGameState('lobby');
                                 gameStateRef.current = 'lobby';
+                            } else {
+                                broadcastToClients({ type: 'SYNC_LOBBY_PLAYERS', players: remaining });
                             }
                         });
                     });
@@ -697,7 +728,8 @@
             const handleHostReceivedData = (conn, data, seat) => {
                 if (data.type === 'CLIENT_JOIN_REQUEST') {
                     const currentPls = roomPlayersRef.current.filter(p => p.seat !== seat);
-                    const newPlayer = { seat: seat, name: '玩家 2', isHost: false };
+                    const playerName = seat === 1 ? '玩家 2' : '玩家 3';
+                    const newPlayer = { seat: seat, name: playerName, isHost: false };
                     const updated = [...currentPls, newPlayer].sort((a, b) => a.seat - b.seat);
                     setRoomPlayers(updated);
                     roomPlayersRef.current = updated;
@@ -708,6 +740,7 @@
                         multiplier: multiplierRef.current,
                         difficulty: difficultyRef.current,
                         aiLevel: aiLevelRef.current,
+                        includeAi: includeAiRef.current,
                         roomPlayers: updated
                     });
 
@@ -793,6 +826,10 @@
                         setAiLevel(data.aiLevel);
                         aiLevelRef.current = data.aiLevel;
                     }
+                    if (typeof data.includeAi === 'boolean') {
+                        setIncludeAi(data.includeAi);
+                        includeAiRef.current = data.includeAi;
+                    }
                     setRoomPlayers(data.roomPlayers);
                     roomPlayersRef.current = data.roomPlayers;
                     setGameState('lobby');
@@ -813,6 +850,20 @@
                         setAiLevel(data.aiLevel);
                         aiLevelRef.current = data.aiLevel;
                     }
+                    if (typeof data.includeAi === 'boolean') {
+                        setIncludeAi(data.includeAi);
+                        includeAiRef.current = data.includeAi;
+                    }
+                } else if (data.type === 'SYNC_RETURN_LOBBY') {
+                    clearAiSlapTimers();
+                    clearStartTimers();
+                    if (data.players) {
+                        setRoomPlayers(data.players);
+                        roomPlayersRef.current = data.players;
+                    }
+                    alert(data.message || '有玩家中斷連線，將返回等待室。');
+                    setGameState('lobby');
+                    gameStateRef.current = 'lobby';
                 } else if (data.type === 'START_GAME_SYNC') {
                     clearStartTimers();
                     clearAiSlapTimers();
@@ -827,6 +878,10 @@
                     if (data.aiLevel) {
                         setAiLevel(data.aiLevel);
                         aiLevelRef.current = data.aiLevel;
+                    }
+                    if (typeof data.includeAi === 'boolean') {
+                        setIncludeAi(data.includeAi);
+                        includeAiRef.current = data.includeAi;
                     }
                     setPlayers(data.players);
                     playersRef.current = data.players;
@@ -942,20 +997,27 @@
                 gameStateRef.current = 'dealing';
             };
 
-            // 連線模式：房主開始遊戲 (固定三人模式：房主 + 玩家 2 + 電腦 AI，每人 20 張牌)
+            // 連線模式：房主開始遊戲 (固定三人模式：3 人連線不加 AI，或 2 人連線 + 1 位電腦 AI，每人 20 張牌)
             const startOnlineGame = () => {
                 if (!isHost) return;
-                if (roomPlayersRef.current.length < MAX_ONLINE_HUMANS) return;
+                const requiredHumans = includeAiRef.current ? 2 : 3;
+                if (roomPlayersRef.current.length < requiredHumans) return;
                 initAudio();
 
                 setMySeatIndex(0);
                 mySeatIndexRef.current = 0;
 
-                const initialPlayers = [
-                    { id: 0, name: '房主', avatar: '🙋', cards: [], isAI: false },
-                    { id: 1, name: '玩家 2', avatar: '🦊', cards: [], isAI: false },
-                    { id: 2, name: '電腦 AI', avatar: '🤖', cards: [], isAI: true }
-                ];
+                const initialPlayers = includeAiRef.current
+                    ? [
+                        { id: 0, name: '房主', avatar: '🙋', cards: [], isAI: false },
+                        { id: 1, name: '玩家 2', avatar: '🦊', cards: [], isAI: false },
+                        { id: 2, name: '電腦 AI', avatar: '🤖', cards: [], isAI: true }
+                    ]
+                    : [
+                        { id: 0, name: '房主', avatar: '🙋', cards: [], isAI: false },
+                        { id: 1, name: '玩家 2', avatar: '🦊', cards: [], isAI: false },
+                        { id: 2, name: '玩家 3', avatar: '🐼', cards: [], isAI: false }
+                    ];
 
                 setPlayers(initialPlayers);
                 playersRef.current = initialPlayers;
@@ -1000,6 +1062,7 @@
                     multiplier: multiplierRef.current,
                     difficulty: difficultyRef.current,
                     aiLevel: aiLevelRef.current,
+                    includeAi: includeAiRef.current,
                     initialStep: initialStepVal,
                     startingTurn: startingTurnVal
                 });
@@ -1643,14 +1706,25 @@
                                 ) : (
                                     <div className="flex flex-col gap-3 w-full">
                                         <div className="bg-slate-800 p-4 rounded-2xl border border-slate-700 flex flex-col gap-2.5 shadow-md">
-                                            <div className="flex justify-between items-center">
+                                            <div className="flex justify-between items-center gap-2">
                                                 <span className="text-xl font-black text-amber-400 whitespace-nowrap">👑 我要當房主 (開房間)</span>
-                                                <span className="px-3 py-1 bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 rounded-lg font-black text-sm whitespace-nowrap">
-                                                    👥 2 人連線 + 🤖 電腦 AI
-                                                </span>
+                                                <div className="flex gap-1.5 bg-slate-900/80 p-1 rounded-xl border border-slate-700">
+                                                    <button
+                                                        onClick={() => setIncludeAi(false)}
+                                                        className={`px-3 py-1.5 rounded-lg font-black text-sm transition whitespace-nowrap cursor-pointer ${!includeAi ? 'bg-amber-400 text-slate-900 shadow' : 'text-slate-300 hover:text-white'}`}
+                                                    >
+                                                        👥 3人連線 (不加AI)
+                                                    </button>
+                                                    <button
+                                                        onClick={() => setIncludeAi(true)}
+                                                        className={`px-3 py-1.5 rounded-lg font-black text-sm transition whitespace-nowrap cursor-pointer ${includeAi ? 'bg-indigo-500 text-white shadow' : 'text-slate-300 hover:text-white'}`}
+                                                    >
+                                                        🤖 2人連線 + 1位AI
+                                                    </button>
+                                                </div>
                                             </div>
 
-                                            {/* 房主可設定口訣方向與第 3 位 AI 速度 */}
+                                            {/* 房主可設定口訣方向；若有加入 AI 則顯示 AI 反應速度 */}
                                             <div className="grid grid-cols-2 gap-2 bg-slate-900/70 p-2 rounded-xl border border-slate-700/70">
                                                 <div className="flex items-center justify-center gap-1.5">
                                                     <span className="text-sm font-black text-slate-300 whitespace-nowrap">口訣：</span>
@@ -1667,27 +1741,35 @@
                                                         倒背 (10→1)
                                                     </button>
                                                 </div>
-                                                <div className="flex items-center justify-center gap-1.5">
-                                                    <span className="text-sm font-black text-slate-300 whitespace-nowrap">電腦 AI：</span>
-                                                    <button
-                                                        onClick={() => setAiLevel('easy')}
-                                                        className={`py-1 px-2 rounded-lg font-black text-sm transition whitespace-nowrap ${aiLevel === 'easy' ? 'bg-emerald-500 text-white' : 'bg-slate-700 text-slate-300'}`}
-                                                    >
-                                                        慢速
-                                                    </button>
-                                                    <button
-                                                        onClick={() => setAiLevel('normal')}
-                                                        className={`py-1 px-2 rounded-lg font-black text-sm transition whitespace-nowrap ${aiLevel === 'normal' ? 'bg-blue-500 text-white' : 'bg-slate-700 text-slate-300'}`}
-                                                    >
-                                                        一般
-                                                    </button>
-                                                    <button
-                                                        onClick={() => setAiLevel('hard')}
-                                                        className={`py-1 px-2 rounded-lg font-black text-sm transition whitespace-nowrap ${aiLevel === 'hard' ? 'bg-rose-500 text-white' : 'bg-slate-700 text-slate-300'}`}
-                                                    >
-                                                        快速
-                                                    </button>
-                                                </div>
+                                                {includeAi ? (
+                                                    <div className="flex items-center justify-center gap-1.5">
+                                                        <span className="text-sm font-black text-slate-300 whitespace-nowrap">電腦 AI：</span>
+                                                        <button
+                                                            onClick={() => setAiLevel('easy')}
+                                                            className={`py-1 px-2 rounded-lg font-black text-sm transition whitespace-nowrap ${aiLevel === 'easy' ? 'bg-emerald-500 text-white' : 'bg-slate-700 text-slate-300'}`}
+                                                        >
+                                                            慢速
+                                                        </button>
+                                                        <button
+                                                            onClick={() => setAiLevel('normal')}
+                                                            className={`py-1 px-2 rounded-lg font-black text-sm transition whitespace-nowrap ${aiLevel === 'normal' ? 'bg-blue-500 text-white' : 'bg-slate-700 text-slate-300'}`}
+                                                        >
+                                                            一般
+                                                        </button>
+                                                        <button
+                                                            onClick={() => setAiLevel('hard')}
+                                                            className={`py-1 px-2 rounded-lg font-black text-sm transition whitespace-nowrap ${aiLevel === 'hard' ? 'bg-rose-500 text-white' : 'bg-slate-700 text-slate-300'}`}
+                                                        >
+                                                            快速
+                                                        </button>
+                                                    </div>
+                                                ) : (
+                                                    <div className="flex items-center justify-center">
+                                                        <span className="text-sm font-black text-emerald-300 whitespace-nowrap">
+                                                            👥 3 位真人連線（無電腦 AI）
+                                                        </span>
+                                                    </div>
+                                                )}
                                             </div>
 
                                             <p className="text-base text-slate-300 text-left whitespace-nowrap">點選乘數立即建立房間：</p>
@@ -1736,18 +1818,21 @@
                             </div>
                         )}
 
-                        {/* 連線大廳 (Lobby)：固定 2 位真人連線 + 第 3 位電腦 AI */}
-                        {gameState === 'lobby' && (
-                            <div className="relative z-50 flex flex-col items-center justify-center w-full max-w-xl p-6 bg-slate-900 text-white rounded-[40px] border-4 border-slate-800 shadow-2xl">
-                                <h2 className="text-4xl font-black text-amber-300 mb-1.5 flex items-center gap-3 whitespace-nowrap">
+                        {/* 連線大廳 (Lobby)：支援 3 人連線（不加 AI）或 2 人連線 + 1 位電腦 AI */}
+                        {gameState === 'lobby' && (() => {
+                            const requiredHumans = includeAi ? 2 : 3;
+                            const seat2HasHuman = roomPlayers.some(p => p.seat === 2);
+                            return (
+                            <div className="relative z-50 flex flex-col items-center justify-center w-full max-w-xl p-5 bg-slate-900 text-white rounded-[40px] border-4 border-slate-800 shadow-2xl">
+                                <h2 className="text-4xl font-black text-amber-300 mb-1 flex items-center gap-3 whitespace-nowrap">
                                     <Globe size={32} /> 連線等待室
                                 </h2>
-                                <p className="text-slate-300 text-lg mb-3 whitespace-nowrap">
-                                    挑戰乘數：<strong className="text-white text-xl font-black">{multiplier} 的十十乘法</strong>（三人對戰 · 每人 20 張牌）
+                                <p className="text-slate-300 text-lg mb-2.5 whitespace-nowrap">
+                                    挑戰乘數：<strong className="text-white text-xl font-black">{multiplier} 的十十乘法</strong>（{includeAi ? '2人連線 + 1位AI' : '3人連線對戰'} · 每人 20 張牌）
                                 </p>
 
-                                <div className="w-full bg-slate-800 border border-slate-700 rounded-2xl p-3.5 flex flex-col items-center gap-1.5 mb-3.5">
-                                    <span className="text-sm text-slate-400 font-bold whitespace-nowrap">房間代碼（邀請 1 位同學加入）</span>
+                                <div className="w-full bg-slate-800 border border-slate-700 rounded-2xl p-3 flex flex-col items-center gap-1.5 mb-3">
+                                    <span className="text-sm text-slate-400 font-bold whitespace-nowrap">房間代碼（邀請 {includeAi ? '1' : '2'} 位同學加入）</span>
                                     <div className="text-5xl font-black tracking-widest text-amber-400 py-0.5">{roomCode}</div>
                                     <button
                                         onClick={() => {
@@ -1756,44 +1841,68 @@
                                             setCopied(true);
                                             setTimeout(() => setCopied(false), 2000);
                                         }}
-                                        className="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-base font-bold rounded-xl flex items-center gap-2 transition active:scale-95 whitespace-nowrap"
+                                        className="px-4 py-1.5 bg-slate-700 hover:bg-slate-600 text-base font-bold rounded-xl flex items-center gap-2 transition active:scale-95 whitespace-nowrap"
                                     >
                                         {copied ? <Check size={18} className="text-emerald-400" /> : <Copy size={18} />}
                                         {copied ? '已複製連結！' : '複製連結給同學'}
                                     </button>
                                 </div>
 
-                                {/* 房間規則設定列（房主可隨時調整，客端即時同步顯示） */}
-                                <div className="w-full bg-slate-800/80 border border-slate-700 rounded-xl p-2.5 mb-3.5 flex items-center justify-between gap-2 text-sm">
+                                {/* 房間規則設定列（房主可隨時調整是否加入 AI、口訣方向與 AI 速度，客端即時同步顯示） */}
+                                <div className="w-full bg-slate-800/80 border border-slate-700 rounded-xl p-2.5 mb-3 flex flex-col gap-2 text-sm">
                                     {isHost ? (
                                         <Fragment>
-                                            <div className="flex items-center gap-1.5">
-                                                <span className="font-black text-slate-300 whitespace-nowrap">口訣：</span>
-                                                <button onClick={() => updateLobbyDifficulty('easy')} className={`px-2.5 py-1 rounded-lg font-black transition whitespace-nowrap ${difficulty === 'easy' ? 'bg-amber-400 text-slate-900' : 'bg-slate-700 text-slate-300'}`}>正背(1→10)</button>
-                                                <button onClick={() => updateLobbyDifficulty('hard')} className={`px-2.5 py-1 rounded-lg font-black transition whitespace-nowrap ${difficulty === 'hard' ? 'bg-amber-400 text-slate-900' : 'bg-slate-700 text-slate-300'}`}>倒背(10→1)</button>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className="font-black text-slate-300 whitespace-nowrap">第 3 位：</span>
+                                                    <button
+                                                        onClick={() => updateLobbyIncludeAi(false)}
+                                                        className={`px-2.5 py-1 rounded-lg font-black transition whitespace-nowrap cursor-pointer ${!includeAi ? 'bg-amber-400 text-slate-900' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}`}
+                                                    >
+                                                        👥 不加AI (3人連線)
+                                                    </button>
+                                                    <button
+                                                        onClick={() => updateLobbyIncludeAi(true)}
+                                                        disabled={seat2HasHuman}
+                                                        title={seat2HasHuman ? '玩家 3 已在房間內，無法切換為 AI' : '改為 2 人連線 + 1 位電腦 AI'}
+                                                        className={`px-2.5 py-1 rounded-lg font-black transition whitespace-nowrap ${includeAi ? 'bg-indigo-500 text-white' : (seat2HasHuman ? 'bg-slate-800 text-slate-600 cursor-not-allowed' : 'bg-slate-700 text-slate-300 hover:bg-slate-600 cursor-pointer')}`}
+                                                    >
+                                                        🤖 加入1位AI (2人+AI)
+                                                    </button>
+                                                </div>
                                             </div>
-                                            <div className="flex items-center gap-1.5">
-                                                <span className="font-black text-slate-300 whitespace-nowrap">AI：</span>
-                                                <button onClick={() => updateLobbyAiLevel('easy')} className={`px-2 py-1 rounded-lg font-black transition whitespace-nowrap ${aiLevel === 'easy' ? 'bg-emerald-500 text-white' : 'bg-slate-700 text-slate-300'}`}>慢速</button>
-                                                <button onClick={() => updateLobbyAiLevel('normal')} className={`px-2 py-1 rounded-lg font-black transition whitespace-nowrap ${aiLevel === 'normal' ? 'bg-blue-500 text-white' : 'bg-slate-700 text-slate-300'}`}>一般</button>
-                                                <button onClick={() => updateLobbyAiLevel('hard')} className={`px-2 py-1 rounded-lg font-black transition whitespace-nowrap ${aiLevel === 'hard' ? 'bg-rose-500 text-white' : 'bg-slate-700 text-slate-300'}`}>快速</button>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className="font-black text-slate-300 whitespace-nowrap">口訣：</span>
+                                                    <button onClick={() => updateLobbyDifficulty('easy')} className={`px-2.5 py-1 rounded-lg font-black transition whitespace-nowrap ${difficulty === 'easy' ? 'bg-amber-400 text-slate-900' : 'bg-slate-700 text-slate-300'}`}>正背(1→10)</button>
+                                                    <button onClick={() => updateLobbyDifficulty('hard')} className={`px-2.5 py-1 rounded-lg font-black transition whitespace-nowrap ${difficulty === 'hard' ? 'bg-amber-400 text-slate-900' : 'bg-slate-700 text-slate-300'}`}>倒背(10→1)</button>
+                                                </div>
+                                                {includeAi && (
+                                                    <div className="flex items-center gap-1.5">
+                                                        <span className="font-black text-slate-300 whitespace-nowrap">AI：</span>
+                                                        <button onClick={() => updateLobbyAiLevel('easy')} className={`px-2 py-1 rounded-lg font-black transition whitespace-nowrap ${aiLevel === 'easy' ? 'bg-emerald-500 text-white' : 'bg-slate-700 text-slate-300'}`}>慢速</button>
+                                                        <button onClick={() => updateLobbyAiLevel('normal')} className={`px-2 py-1 rounded-lg font-black transition whitespace-nowrap ${aiLevel === 'normal' ? 'bg-blue-500 text-white' : 'bg-slate-700 text-slate-300'}`}>一般</button>
+                                                        <button onClick={() => updateLobbyAiLevel('hard')} className={`px-2 py-1 rounded-lg font-black transition whitespace-nowrap ${aiLevel === 'hard' ? 'bg-rose-500 text-white' : 'bg-slate-700 text-slate-300'}`}>快速</button>
+                                                    </div>
+                                                )}
                                             </div>
                                         </Fragment>
                                     ) : (
-                                        <div className="w-full flex items-center justify-center gap-6 font-bold text-slate-300">
+                                        <div className="w-full flex items-center justify-center gap-4 font-bold text-slate-300 flex-wrap">
+                                            <span>模式：<strong className="text-indigo-300">{includeAi ? '2人連線 + 1位AI' : '3人連線 (不加AI)'}</strong></span>
                                             <span>口訣：<strong className="text-amber-300">{difficulty === 'easy' ? '正背 (1→10)' : '倒背 (10→1)'}</strong></span>
-                                            <span>電腦 AI 速度：<strong className="text-sky-300">{AI_LEVEL_LABELS[aiLevel]}</strong></span>
+                                            {includeAi && <span>AI 速度：<strong className="text-sky-300">{AI_LEVEL_LABELS[aiLevel]}</strong></span>}
                                         </div>
                                     )}
                                 </div>
 
-                                {/* 固定 3 名玩家清單：房主 + 玩家 2 + 電腦 AI */}
-                                <div className="w-full flex flex-col gap-2 mb-4">
+                                {/* 3 名玩家清單：房主 + 玩家 2 + (電腦 AI 或 玩家 3) */}
+                                <div className="w-full flex flex-col gap-2 mb-3.5">
                                     {/* Seat 0: 房主 */}
                                     {(() => {
                                         const p0 = roomPlayers.find(p => p.seat === 0);
                                         return (
-                                            <div className="p-3 rounded-xl border bg-slate-800 border-slate-700 flex items-center justify-between">
+                                            <div className="p-2.5 rounded-xl border bg-slate-800 border-slate-700 flex items-center justify-between">
                                                 <div className="flex items-center gap-3">
                                                     <span className="text-3xl">🙋</span>
                                                     <span className="font-bold text-xl">{p0 ? p0.name : '房主'}{mySeatIndex === 0 ? ' (你)' : ''}</span>
@@ -1807,11 +1916,11 @@
                                     {(() => {
                                         const p1 = roomPlayers.find(p => p.seat === 1);
                                         return (
-                                            <div className={`p-3 rounded-xl border flex items-center justify-between ${p1 ? 'bg-slate-800 border-slate-700' : 'bg-slate-900/40 border-dashed border-slate-700 text-slate-500'}`}>
+                                            <div className={`p-2.5 rounded-xl border flex items-center justify-between ${p1 ? 'bg-slate-800 border-slate-700' : 'bg-slate-900/40 border-dashed border-slate-700 text-slate-500'}`}>
                                                 <div className="flex items-center gap-3">
                                                     <span className="text-3xl">🦊</span>
                                                     <span className="font-bold text-xl">
-                                                        {p1 ? `${p1.name}${mySeatIndex === 1 ? ' (你)' : ''}` : '等待第 2 位玩家加入...'}
+                                                        {p1 ? `${p1.name}${mySeatIndex === 1 ? ' (你)' : ''}` : '等待玩家 2 加入...'}
                                                     </span>
                                                 </div>
                                                 {p1 ? (
@@ -1823,26 +1932,45 @@
                                         );
                                     })()}
 
-                                    {/* Seat 2: 電腦 AI (固定第 3 名玩家) */}
-                                    <div className="p-3 rounded-xl border bg-indigo-950/60 border-indigo-500/40 flex items-center justify-between">
-                                        <div className="flex items-center gap-3">
-                                            <span className="text-3xl">🤖</span>
-                                            <span className="font-bold text-xl text-indigo-200">電腦 AI（第 3 位玩家）</span>
+                                    {/* Seat 2: 電腦 AI 或 連線玩家 3 */}
+                                    {includeAi ? (
+                                        <div className="p-2.5 rounded-xl border bg-indigo-950/60 border-indigo-500/40 flex items-center justify-between">
+                                            <div className="flex items-center gap-3">
+                                                <span className="text-3xl">🤖</span>
+                                                <span className="font-bold text-xl text-indigo-200">電腦 AI（第 3 位玩家）</span>
+                                            </div>
+                                            <span className="text-sm text-sky-300 font-bold px-3 py-1 bg-sky-500/15 rounded-lg">
+                                                AI 自動參戰 · {AI_LEVEL_LABELS[aiLevel]}
+                                            </span>
                                         </div>
-                                        <span className="text-sm text-sky-300 font-bold px-3 py-1 bg-sky-500/15 rounded-lg">
-                                            AI 自動參戰 · {AI_LEVEL_LABELS[aiLevel]}
-                                        </span>
-                                    </div>
+                                    ) : (() => {
+                                        const p2 = roomPlayers.find(p => p.seat === 2);
+                                        return (
+                                            <div className={`p-2.5 rounded-xl border flex items-center justify-between ${p2 ? 'bg-slate-800 border-slate-700' : 'bg-slate-900/40 border-dashed border-slate-700 text-slate-500'}`}>
+                                                <div className="flex items-center gap-3">
+                                                    <span className="text-3xl">🐼</span>
+                                                    <span className="font-bold text-xl">
+                                                        {p2 ? `${p2.name}${mySeatIndex === 2 ? ' (你)' : ''}` : '等待玩家 3 加入...'}
+                                                    </span>
+                                                </div>
+                                                {p2 ? (
+                                                    <span className="text-sm text-emerald-400 font-bold px-3 py-1 bg-emerald-500/10 rounded-lg">已準備</span>
+                                                ) : (
+                                                    <span className="text-sm text-slate-500">等待中</span>
+                                                )}
+                                            </div>
+                                        );
+                                    })()}
                                 </div>
 
                                 {isHost ? (
-                                    <div className="w-full flex flex-col gap-2.5">
+                                    <div className="w-full flex flex-col gap-2">
                                         <button
                                             onClick={startOnlineGame}
-                                            disabled={roomPlayers.length < MAX_ONLINE_HUMANS}
-                                            className={`w-full py-3.5 rounded-2xl font-black text-2xl shadow-xl transition active:scale-95 whitespace-nowrap ${roomPlayers.length >= MAX_ONLINE_HUMANS ? 'bg-amber-400 hover:bg-amber-300 text-slate-900 cursor-pointer' : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700'}`}
+                                            disabled={roomPlayers.length < requiredHumans}
+                                            className={`w-full py-3.5 rounded-2xl font-black text-2xl shadow-xl transition active:scale-95 whitespace-nowrap ${roomPlayers.length >= requiredHumans ? 'bg-amber-400 hover:bg-amber-300 text-slate-900 cursor-pointer' : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700'}`}
                                         >
-                                            {roomPlayers.length >= MAX_ONLINE_HUMANS ? '🎮 人員已齊全！開始三人對戰！' : `等待第 2 位玩家連線 (${roomPlayers.length}/${MAX_ONLINE_HUMANS})...`}
+                                            {roomPlayers.length >= requiredHumans ? '🎮 人員已齊全！開始三人對戰！' : `等待玩家連線 (${roomPlayers.length}/${requiredHumans})...`}
                                         </button>
                                         <div className="flex gap-3 w-full">
                                             <button
@@ -1872,7 +2000,7 @@
                                         </div>
                                     </div>
                                 ) : (
-                                    <div className="w-full flex flex-col gap-2.5">
+                                    <div className="w-full flex flex-col gap-2">
                                         <div className="text-center text-lg font-bold text-amber-300 py-3 bg-amber-500/10 rounded-2xl border border-amber-500/30 w-full animate-pulse whitespace-nowrap">
                                             ⏳ 已就緒！等待房主開始三人對戰...
                                         </div>
@@ -1905,7 +2033,8 @@
                                     </div>
                                 )}
                             </div>
-                        )}
+                            );
+                        })()}
 
                         {/* 【經典綠色牌桌】 */}
                         {gameState !== 'menu' && gameState !== 'lobby' && (
