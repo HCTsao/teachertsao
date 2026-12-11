@@ -723,7 +723,7 @@
                 <div class="bg-slate-950/80 border border-amber-500/70 rounded-2xl p-3.5 shadow-lg neon-gold">
                     <div class="text-xs text-amber-300 font-bold">競賽總得分</div>
                     <div id="result-total-score" class="text-2xl sm:text-3xl font-racing font-black text-amber-400 mt-1">0 分</div>
-                    <div id="result-score-detail" class="text-[11px] text-slate-400 font-mono mt-0.5">0題×50 − 0秒×10</div>
+                    <div id="result-score-detail" class="text-[11px] text-slate-400 font-mono mt-0.5">0題×100 + 速度獎金 0</div>
                 </div>
                 <div class="bg-slate-950/80 border border-emerald-500/70 rounded-2xl p-3.5 shadow-lg">
                     <div class="text-xs text-emerald-300 font-bold">完賽總用時</div>
@@ -822,7 +822,7 @@
                 <div class="bg-slate-950 p-4 rounded-xl border border-slate-800">
                     <h4 class="font-bold text-amber-400 text-sm mb-1">🏆 競賽計分與全球排行榜規則</h4>
                     <ul class="list-disc list-inside space-y-1.5 leading-relaxed">
-                        <li><strong>計分公式：</strong><code class="text-amber-300 font-bold">總分 = 答對題數 × 50 − 完賽用時(秒數) × 10</code></li>
+                        <li><strong>計分公式：</strong><code class="text-amber-300 font-bold">總分 = 答對題數 × 100 + (300 − 完賽秒數) × 5</code>（5 分鐘內完賽享速度獎金，超時為 0 分絕不倒扣）</li>
                         <li><strong>完賽計時：</strong>比賽中即時顯示已用時間，衝線時精確記錄完賽總用時（幾分幾秒）。</li>
                         <li><strong>排行榜排序：</strong>優先比較「總分」，若總分相同則比「答對題數」，再比較「完賽用時」！</li>
                     </ul>
@@ -5050,13 +5050,14 @@
                 const sInfo = getStudentInfo();
                 const elapsedMs = State.raceStartTime ? Math.max(1000, Date.now() - State.raceStartTime) : (State.raceElapsedMs || 1000);
                 const elapsedSec = Math.max(1, Math.floor(elapsedMs / 1000));
-                const score = (State.totalCorrect * 50) - (elapsedSec * 10);
+                const speedBonus = Math.max(0, 300 - elapsedSec) * 5;
+                const score = (State.totalCorrect * 100) + speedBonus;
                 const timeFormatted = `${formatTimeMinutesSeconds(elapsedMs)} (${formatTimeMs(elapsedMs)})`;
 
                 const elScore = document.getElementById('result-total-score');
                 if (elScore) elScore.innerText = `${score} 分`;
                 const elDetail = document.getElementById('result-score-detail');
-                if (elDetail) elDetail.innerText = `${State.totalCorrect}題×50 − ${elapsedSec}秒×10`;
+                if (elDetail) elDetail.innerText = `${State.totalCorrect}題×100 + 速度獎金 ${speedBonus}`;
                 const elTime = document.getElementById('result-elapsed-time');
                 if (elTime) elTime.innerText = formatTimeMinutesSeconds(elapsedMs);
                 const elMs = document.getElementById('result-elapsed-ms');
@@ -5190,13 +5191,14 @@
                 const sInfo = getStudentInfo();
                 const elapsedMs = State.raceStartTime ? Math.max(1000, Date.now() - State.raceStartTime) : (State.raceElapsedMs || 1000);
                 const elapsedSec = Math.max(1, Math.floor(elapsedMs / 1000));
-                const score = (State.totalCorrect * 50) - (elapsedSec * 10);
+                const speedBonus = Math.max(0, 300 - elapsedSec) * 5;
+                const score = (State.totalCorrect * 100) + speedBonus;
                 const timeFormatted = `${formatTimeMinutesSeconds(elapsedMs)} (${formatTimeMs(elapsedMs)})`;
 
                 const elScore = document.getElementById('result-total-score');
                 if (elScore) elScore.innerText = `${score} 分`;
                 const elDetail = document.getElementById('result-score-detail');
-                if (elDetail) elDetail.innerText = `${State.totalCorrect}題×50 − ${elapsedSec}秒×10`;
+                if (elDetail) elDetail.innerText = `${State.totalCorrect}題×100 + 速度獎金 ${speedBonus}`;
                 const elTime = document.getElementById('result-elapsed-time');
                 if (elTime) elTime.innerText = formatTimeMinutesSeconds(elapsedMs);
                 const elMs = document.getElementById('result-elapsed-ms');
@@ -5395,7 +5397,7 @@
 
         // =========================================================================
         // 【需求 2】：全球排行榜核心模組 (EqualRatioRacing/leaderboard/{mode})
-        // 計分方式：答對題數 × 50 − 完賽用時(秒數) × 10
+        // 計分方式：答對題數 × 100 + max(0, 300 − 完賽秒數) × 5
         // 排序準則：優先依「總分」排序 (DESC)，若相同則依「答對題數」(DESC)，再依「完賽用時」(ASC)
         // =========================================================================
         function formatTimeMinutesSeconds(ms) {
@@ -5427,7 +5429,7 @@
                 .replace(/"/g, '&quot;');
         }
 
-        // 標準化分數與用時：計算 答對題數×50 − 完賽用時(秒數)×10，並格式化為幾分幾秒
+        // 標準化分數與用時：計算 答對題數×100 + max(0, 300−完賽秒數)×5，並格式化為幾分幾秒
         function getStandardizedScoreAndTimes(r, defaultMode) {
             const correctCount = r.correctCount || 0;
             let elapsedMs = r.elapsedMs || (r.elapsedSec ? r.elapsedSec * 1000 : 0);
@@ -5438,7 +5440,8 @@
                 elapsedMs = (baseSec + wrongCount * 5) * 1000;
             }
             const elapsedSec = Math.max(1, Math.floor(elapsedMs / 1000));
-            const calculatedScore = (correctCount * 50) - (elapsedSec * 10);
+            const speedBonus = Math.max(0, 300 - elapsedSec) * 5;
+            const calculatedScore = (correctCount * 100) + speedBonus;
             const timeFormatted = `${formatTimeMinutesSeconds(elapsedMs)} (${formatTimeMs(elapsedMs)})`;
             return {
                 score: calculatedScore,
@@ -5463,7 +5466,7 @@
             const elapsedMs = recordData.elapsedMs || 0;
             const elapsedSec = elapsedMs > 0 ? Math.max(1, Math.floor(elapsedMs / 1000)) : (recordData.elapsedSec || 0);
             const correctCount = recordData.correctCount || 0;
-            const score = recordData.score !== undefined ? recordData.score : ((correctCount * 50) - (elapsedSec * 10));
+            const score = recordData.score !== undefined ? recordData.score : ((correctCount * 100) + Math.max(0, 300 - elapsedSec) * 5);
             const timeFormatted = recordData.elapsedFormatted && recordData.elapsedFormatted !== '完賽'
                 ? recordData.elapsedFormatted
                 : `${formatTimeMinutesSeconds(elapsedMs)} (${formatTimeMs(elapsedMs)})`;
@@ -5617,7 +5620,7 @@
             ]).then(([lbSnap, recSnap]) => {
                 const map = new Map();
 
-                // 1. 載入專用排行榜資料 (全部依最新公式：答對題數×50 − 完賽用時(秒數)×10 重算排名)
+                // 1. 載入專用排行榜資料 (全部依最新公式：答對題數×100 + max(0, 300−完賽秒數)×5 重算排名)
                 if (lbSnap && lbSnap.val()) {
                     const val = lbSnap.val();
                     Object.keys(val).forEach(k => {
@@ -5637,7 +5640,7 @@
                     });
                 }
 
-                // 2. 補充整合歷史賽事紀錄 (以最新計分公式：答對題數×50 − 完賽用時(秒數)×10 即刻入榜)
+                // 2. 補充整合歷史賽事紀錄 (以最新計分公式：答對題數×100 + max(0, 300−完賽秒數)×5 即刻入榜)
                 if (recSnap && recSnap.val()) {
                     const val = recSnap.val();
                     Object.keys(val).forEach(k => {
@@ -6759,7 +6762,7 @@
                         <h2 class="text-lg sm:text-xl font-racing font-bold text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 via-amber-400 to-red-400">
                             等比賽車 全球競速排行榜
                         </h2>
-                        <p class="text-xs text-slate-400">計分方式：答對題數×50 − 完賽用時(秒數)×10。同分時依答對題數與完賽速度排序！</p>
+                        <p class="text-xs text-slate-400">計分方式：答對題數×100 + (300−完賽秒數)×5（5分鐘內享速度獎金，絕不倒扣）！</p>
                     </div>
                 </div>
                 <button id="btn-close-leaderboard" class="text-slate-400 hover:text-white text-2xl font-bold cursor-pointer px-2">✕</button>
