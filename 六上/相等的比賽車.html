@@ -723,7 +723,7 @@
                 <div class="bg-slate-950/80 border border-amber-500/70 rounded-2xl p-3.5 shadow-lg neon-gold">
                     <div class="text-xs text-amber-300 font-bold">競賽總得分</div>
                     <div id="result-total-score" class="text-2xl sm:text-3xl font-racing font-black text-amber-400 mt-1">0 分</div>
-                    <div id="result-score-detail" class="text-[11px] text-slate-400 font-mono mt-0.5">0題×100 + 0秒×10</div>
+                    <div id="result-score-detail" class="text-[11px] text-slate-400 font-mono mt-0.5">0題×50 − 0秒×10</div>
                 </div>
                 <div class="bg-slate-950/80 border border-emerald-500/70 rounded-2xl p-3.5 shadow-lg">
                     <div class="text-xs text-emerald-300 font-bold">完賽總用時</div>
@@ -822,7 +822,7 @@
                 <div class="bg-slate-950 p-4 rounded-xl border border-slate-800">
                     <h4 class="font-bold text-amber-400 text-sm mb-1">🏆 競賽計分與全球排行榜規則</h4>
                     <ul class="list-disc list-inside space-y-1.5 leading-relaxed">
-                        <li><strong>計分公式：</strong><code class="text-amber-300 font-bold">總分 = 答對題數 × 100 + 完賽秒數 × 10</code></li>
+                        <li><strong>計分公式：</strong><code class="text-amber-300 font-bold">總分 = 答對題數 × 50 − 完賽用時(秒數) × 10</code></li>
                         <li><strong>完賽計時：</strong>比賽中即時顯示已用時間，衝線時精確記錄完賽總用時（幾分幾秒）。</li>
                         <li><strong>排行榜排序：</strong>優先比較「總分」，若總分相同則比「答對題數」，再比較「完賽用時」！</li>
                     </ul>
@@ -5048,8 +5048,19 @@
             // 上傳個人賽事紀錄至 Firebase 教師後台 (EqualRatioRacing/records) 與 全球排行榜
             try {
                 const sInfo = getStudentInfo();
-                const elapsedMs = State.raceStartTime ? Math.max(1000, Date.now() - State.raceStartTime) : (State.raceElapsedMs || 0);
-                const score = State.totalCorrect * 10;
+                const elapsedMs = State.raceStartTime ? Math.max(1000, Date.now() - State.raceStartTime) : (State.raceElapsedMs || 1000);
+                const elapsedSec = Math.max(1, Math.floor(elapsedMs / 1000));
+                const score = (State.totalCorrect * 50) - (elapsedSec * 10);
+                const timeFormatted = `${formatTimeMinutesSeconds(elapsedMs)} (${formatTimeMs(elapsedMs)})`;
+
+                const elScore = document.getElementById('result-total-score');
+                if (elScore) elScore.innerText = `${score} 分`;
+                const elDetail = document.getElementById('result-score-detail');
+                if (elDetail) elDetail.innerText = `${State.totalCorrect}題×50 − ${elapsedSec}秒×10`;
+                const elTime = document.getElementById('result-elapsed-time');
+                if (elTime) elTime.innerText = formatTimeMinutesSeconds(elapsedMs);
+                const elMs = document.getElementById('result-elapsed-ms');
+                if (elMs) elMs.innerText = formatTimeMs(elapsedMs);
 
                 uploadRaceRecord({
                     className: sInfo.className,
@@ -5064,6 +5075,7 @@
                     topSpeed: toDisplaySpeed(State.topSpeed),
                     itemsUsed: State.itemsUsedCount,
                     elapsedMs: elapsedMs,
+                    elapsedSec: elapsedSec,
                     mistakes: State.historyLog.filter(h => !h.isCorrect).map(m => ({
                         target: m.target || '',
                         chosen: m.chosen || '',
@@ -5084,7 +5096,8 @@
                     totalQuestions: State.totalAnswered,
                     accuracy: accuracy,
                     elapsedMs: elapsedMs,
-                    elapsedFormatted: formatTimeMs(elapsedMs),
+                    elapsedSec: elapsedSec,
+                    elapsedFormatted: timeFormatted,
                     isMultiplayer: true
                 });
             } catch (err) {
@@ -5175,8 +5188,19 @@
             // 【上傳賽事紀錄至 Firebase 教師後台 (EqualRatioRacing/records) 與 全球排行榜 (EqualRatioRacing/leaderboard)】
             try {
                 const sInfo = getStudentInfo();
-                const elapsedMs = State.raceStartTime ? Math.max(1000, Date.now() - State.raceStartTime) : (State.raceElapsedMs || 0);
-                const score = State.totalCorrect * 10;
+                const elapsedMs = State.raceStartTime ? Math.max(1000, Date.now() - State.raceStartTime) : (State.raceElapsedMs || 1000);
+                const elapsedSec = Math.max(1, Math.floor(elapsedMs / 1000));
+                const score = (State.totalCorrect * 50) - (elapsedSec * 10);
+                const timeFormatted = `${formatTimeMinutesSeconds(elapsedMs)} (${formatTimeMs(elapsedMs)})`;
+
+                const elScore = document.getElementById('result-total-score');
+                if (elScore) elScore.innerText = `${score} 分`;
+                const elDetail = document.getElementById('result-score-detail');
+                if (elDetail) elDetail.innerText = `${State.totalCorrect}題×50 − ${elapsedSec}秒×10`;
+                const elTime = document.getElementById('result-elapsed-time');
+                if (elTime) elTime.innerText = formatTimeMinutesSeconds(elapsedMs);
+                const elMs = document.getElementById('result-elapsed-ms');
+                if (elMs) elMs.innerText = formatTimeMs(elapsedMs);
 
                 uploadRaceRecord({
                     className: sInfo.className,
@@ -5191,6 +5215,7 @@
                     topSpeed: toDisplaySpeed(State.topSpeed),
                     itemsUsed: State.itemsUsedCount,
                     elapsedMs: elapsedMs,
+                    elapsedSec: elapsedSec,
                     mistakes: State.historyLog.filter(h => !h.isCorrect).map(m => ({
                         target: m.target || '',
                         chosen: m.chosen || '',
@@ -5211,7 +5236,8 @@
                     totalQuestions: State.totalAnswered,
                     accuracy: accuracy,
                     elapsedMs: elapsedMs,
-                    elapsedFormatted: formatTimeMs(elapsedMs),
+                    elapsedSec: elapsedSec,
+                    elapsedFormatted: timeFormatted,
                     isMultiplayer: false
                 });
             } catch (err) {
@@ -5369,7 +5395,7 @@
 
         // =========================================================================
         // 【需求 2】：全球排行榜核心模組 (EqualRatioRacing/leaderboard/{mode})
-        // 計分方式：答對題數 × 100 + 完賽秒數 × 10
+        // 計分方式：答對題數 × 50 − 完賽用時(秒數) × 10
         // 排序準則：優先依「總分」排序 (DESC)，若相同則依「答對題數」(DESC)，再依「完賽用時」(ASC)
         // =========================================================================
         function formatTimeMinutesSeconds(ms) {
@@ -5401,7 +5427,7 @@
                 .replace(/"/g, '&quot;');
         }
 
-        // 標準化分數與用時：計算 答對題數x100 + 秒數x10，並格式化為幾分幾秒
+        // 標準化分數與用時：計算 答對題數×50 − 完賽用時(秒數)×10，並格式化為幾分幾秒
         function getStandardizedScoreAndTimes(r, defaultMode) {
             const correctCount = r.correctCount || 0;
             let elapsedMs = r.elapsedMs || (r.elapsedSec ? r.elapsedSec * 1000 : 0);
@@ -5412,7 +5438,7 @@
                 elapsedMs = (baseSec + wrongCount * 5) * 1000;
             }
             const elapsedSec = Math.max(1, Math.floor(elapsedMs / 1000));
-            const calculatedScore = (correctCount * 100) + (elapsedSec * 10);
+            const calculatedScore = (correctCount * 50) - (elapsedSec * 10);
             const timeFormatted = `${formatTimeMinutesSeconds(elapsedMs)} (${formatTimeMs(elapsedMs)})`;
             return {
                 score: calculatedScore,
@@ -5422,13 +5448,22 @@
             };
         }
 
+        function isValidRaceRecord(r) {
+            if (!r) return false;
+            const c = r.correctCount || 0;
+            const q = r.totalQuestions || r.totalAnswered || 0;
+            const ms = r.elapsedMs || (r.elapsedSec ? r.elapsedSec * 1000 : 0);
+            // 排除歷史連線異常所產生的 0題且0秒空紀錄
+            return (ms > 0 || c > 0 || q > 0);
+        }
+
         function uploadLeaderboardRecord(recordData) {
             if (!recordData) return;
             const pureMode = (recordData.mode || '50cc').replace(/\s*\(.*\)/, '').trim();
             const elapsedMs = recordData.elapsedMs || 0;
-            const elapsedSec = elapsedMs > 0 ? Math.floor(elapsedMs / 1000) : (recordData.elapsedSec || 0);
+            const elapsedSec = elapsedMs > 0 ? Math.max(1, Math.floor(elapsedMs / 1000)) : (recordData.elapsedSec || 0);
             const correctCount = recordData.correctCount || 0;
-            const score = recordData.score !== undefined ? recordData.score : ((correctCount * 100) + (elapsedSec * 10));
+            const score = recordData.score !== undefined ? recordData.score : ((correctCount * 50) - (elapsedSec * 10));
             const timeFormatted = recordData.elapsedFormatted && recordData.elapsedFormatted !== '完賽'
                 ? recordData.elapsedFormatted
                 : `${formatTimeMinutesSeconds(elapsedMs)} (${formatTimeMs(elapsedMs)})`;
@@ -5469,7 +5504,7 @@
                 const localKey = `equal_ratio_lb_${pureMode}`;
                 const list = JSON.parse(localStorage.getItem(localKey) || '[]');
                 list.push({ ...payload, timestamp: Date.now() });
-                list.sort((a, b) => (b.score || 0) - (a.score || 0) || (b.correctCount || 0) - (a.correctCount || 0) || (a.elapsedMs || 999999) - (b.elapsedMs || 999999));
+                list.sort((a, b) => (b.score !== undefined ? b.score : -999999) - (a.score !== undefined ? a.score : -999999) || (b.correctCount || 0) - (a.correctCount || 0) || (a.elapsedMs || 999999) - (b.elapsedMs || 999999));
                 localStorage.setItem(localKey, JSON.stringify(list.slice(0, 50)));
             } catch (e) {}
         }
@@ -5507,15 +5542,17 @@
                     listEl.innerHTML = '<div class="text-center py-8 text-slate-500">目前尚無此難度之排行榜紀錄，快來搶下第一名！🏁</div>';
                     return;
                 }
-                localList.sort((a, b) => {
-                    const scoreA = a.score !== undefined ? a.score : ((a.correctCount || 0) * 10);
-                    const scoreB = b.score !== undefined ? b.score : ((b.correctCount || 0) * 10);
-                    if (scoreB !== scoreA) return scoreB - scoreA;
+                const normalizedLocal = localList.filter(isValidRaceRecord).map(r => {
+                    const std = getStandardizedScoreAndTimes(r, mode);
+                    return { ...r, score: std.score, elapsedMs: std.elapsedMs, elapsedSec: std.elapsedSec, elapsedFormatted: std.elapsedFormatted };
+                });
+                normalizedLocal.sort((a, b) => {
+                    if (b.score !== a.score) return b.score - a.score;
                     const diffCorrect = (b.correctCount || 0) - (a.correctCount || 0);
                     if (diffCorrect !== 0) return diffCorrect;
                     return (a.elapsedMs || 9999999) - (b.elapsedMs || 9999999);
                 });
-                renderLeaderboardRows(localList.slice(0, 20), listEl);
+                renderLeaderboardRows(normalizedLocal.slice(0, 20), listEl);
             } catch (e) {
                 listEl.innerHTML = '<div class="text-center py-8 text-slate-500">目前暫無排行資料</div>';
             }
@@ -5527,8 +5564,8 @@
                 const rankIdx = idx + 1;
                 const medal = (rankIdx === 1) ? '🥇' : ((rankIdx === 2) ? '🥈' : ((rankIdx === 3) ? '🥉' : `${rankIdx}`));
                 const rankBadgeClass = (rankIdx === 1) ? 'text-yellow-400 font-black' : ((rankIdx === 2) ? 'text-slate-200 font-black' : ((rankIdx === 3) ? 'text-amber-500 font-black' : 'text-slate-400 font-bold'));
-                const std = getStandardizedScoreAndTimes(r, '50cc');
-                const displayScore = (r.score && r.score > 200) ? r.score : std.score;
+                const std = getStandardizedScoreAndTimes(r, r.mode || '50cc');
+                const displayScore = std.score;
                 const timeStr = (r.elapsedFormatted && r.elapsedFormatted !== '完賽') ? r.elapsedFormatted : std.elapsedFormatted;
                 const dateStr = r.timestamp ? new Date(r.timestamp).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : (r.dateStr || '');
 
@@ -5580,13 +5617,13 @@
             ]).then(([lbSnap, recSnap]) => {
                 const map = new Map();
 
-                // 1. 載入專用排行榜資料
+                // 1. 載入專用排行榜資料 (全部依最新公式：答對題數×50 − 完賽用時(秒數)×10 重算排名)
                 if (lbSnap && lbSnap.val()) {
                     const val = lbSnap.val();
                     Object.keys(val).forEach(k => {
                         const r = val[k];
-                        if (r) {
-                            const uniqueKey = `${r.studentName}_${r.className}_${r.seatNumber}_${r.timestamp || k}`;
+                        if (isValidRaceRecord(r)) {
+                            const uniqueKey = `${r.studentName}_${r.className}_${r.seatNumber}_${Math.floor((r.timestamp || 0) / 2000)}_${r.correctCount || 0}`;
                             const std = getStandardizedScoreAndTimes(r, mode);
                             map.set(uniqueKey, {
                                 id: k,
@@ -5600,13 +5637,13 @@
                     });
                 }
 
-                // 2. 補充整合歷史賽事紀錄 (以最新計分公式：答對題數x100 + 完賽秒數x10 即刻入榜)
+                // 2. 補充整合歷史賽事紀錄 (以最新計分公式：答對題數×50 − 完賽用時(秒數)×10 即刻入榜)
                 if (recSnap && recSnap.val()) {
                     const val = recSnap.val();
                     Object.keys(val).forEach(k => {
                         const r = val[k];
-                        if (r && r.mode && r.mode.startsWith(mode)) {
-                            const uniqueKey = `${r.studentName}_${r.className}_${r.seatNumber}_${r.timestamp || k}`;
+                        if (isValidRaceRecord(r) && r.mode && r.mode.startsWith(mode)) {
+                            const uniqueKey = `${r.studentName}_${r.className}_${r.seatNumber}_${Math.floor((r.timestamp || 0) / 2000)}_${r.correctCount || 0}`;
                             if (!map.has(uniqueKey)) {
                                 const std = getStandardizedScoreAndTimes(r, mode);
                                 map.set(uniqueKey, {
@@ -5631,13 +5668,21 @@
                     });
                 }
 
-                // 3. 補充本機快取
+                // 3. 補充本機快取 (同樣以最新公式標準化重算)
                 try {
                     const localList = JSON.parse(localStorage.getItem(`equal_ratio_lb_${mode}`) || '[]');
                     localList.forEach(r => {
-                        const uniqueKey = `${r.studentName}_${r.className}_${r.seatNumber}_${r.timestamp}`;
+                        if (!isValidRaceRecord(r)) return;
+                        const uniqueKey = `${r.studentName}_${r.className}_${r.seatNumber}_${Math.floor((r.timestamp || 0) / 2000)}_${r.correctCount || 0}`;
                         if (!map.has(uniqueKey)) {
-                            map.set(uniqueKey, r);
+                            const std = getStandardizedScoreAndTimes(r, mode);
+                            map.set(uniqueKey, {
+                                ...r,
+                                score: std.score,
+                                elapsedMs: std.elapsedMs,
+                                elapsedSec: std.elapsedSec,
+                                elapsedFormatted: std.elapsedFormatted
+                            });
                         }
                     });
                 } catch (e) {}
@@ -5651,8 +5696,8 @@
 
                 // 排序依據：優先比較分數 (越高越好 DESC)，若相同則比較答對題數 (越多越好 DESC)，再比較完賽時間 (越小越快 ASC)
                 records.sort((a, b) => {
-                    const scoreA = a.score !== undefined ? a.score : ((a.correctCount || 0) * 10);
-                    const scoreB = b.score !== undefined ? b.score : ((b.correctCount || 0) * 10);
+                    const scoreA = a.score !== undefined ? a.score : getStandardizedScoreAndTimes(a, mode).score;
+                    const scoreB = b.score !== undefined ? b.score : getStandardizedScoreAndTimes(b, mode).score;
                     if (scoreB !== scoreA) return scoreB - scoreA;
                     const diffCorrect = (b.correctCount || 0) - (a.correctCount || 0);
                     if (diffCorrect !== 0) return diffCorrect;
@@ -6714,7 +6759,7 @@
                         <h2 class="text-lg sm:text-xl font-racing font-bold text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 via-amber-400 to-red-400">
                             等比賽車 全球競速排行榜
                         </h2>
-                        <p class="text-xs text-slate-400">計分方式：答對題數×100 + 完賽秒數×10。同分時依答對題數與完賽速度排序！</p>
+                        <p class="text-xs text-slate-400">計分方式：答對題數×50 − 完賽用時(秒數)×10。同分時依答對題數與完賽速度排序！</p>
                     </div>
                 </div>
                 <button id="btn-close-leaderboard" class="text-slate-400 hover:text-white text-2xl font-bold cursor-pointer px-2">✕</button>
